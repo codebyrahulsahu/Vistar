@@ -10,8 +10,8 @@ android {
         applicationId = "com.vistaar.mobile"
         minSdk = 23
         targetSdk = 34
-        versionCode = 17
-        versionName = "0.5-mobile.13"
+        versionCode = 18
+        versionName = "0.5-mobile.14"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
