@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Rational
 import android.widget.HorizontalScrollView
+import android.widget.SeekBar
+import android.content.res.ColorStateList
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -53,6 +55,13 @@ class PlayerActivity : Activity() {
 
     private lateinit var touchControls: LinearLayout
     private lateinit var playPauseButton: TextView
+    private lateinit var playPauseIcon: ImageView
+    private lateinit var liveBadgeMobile: TextView
+    private lateinit var elapsedLabel: TextView
+    private lateinit var durationLabel: TextView
+    private lateinit var seekBar: SeekBar
+    private lateinit var touchRow: LinearLayout
+    private var scrubbing = false
     private lateinit var playbackStatus: TextView
     private var resumeAfterBackground = false
     private var immersive = false
@@ -181,7 +190,7 @@ class PlayerActivity : Activity() {
             setBackgroundColor(Color.BLACK); noClip()
             addView(pv, FrameLayout.LayoutParams(-1, -1))
             addView(hud, FrameLayout.LayoutParams(-1, -1))
-            if (phone) addView(touchControls, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+            if (phone) addView(touchControls, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(dp(8), 0, dp(8), dp(8)) })
             addView(panel, FrameLayout.LayoutParams(if (phone) minOf(dp(330), resources.displayMetrics.widthPixels) else px(600), -1, Gravity.END).apply {
                 setMargins(0, if (phone) dp(12) else px(54), if (phone) 0 else px(96), if (phone) dp(12) else px(54))
             })
@@ -201,39 +210,91 @@ class PlayerActivity : Activity() {
         ui.postDelayed({ if (generation == gen && !isFinishing && !isDestroyed) restart() }, 1000L * retries)
     }
 
-    private fun touchButton(label: String, action: () -> Unit) = TextView(this).apply {
-        text = label; setTextColor(N.TEXT); textSize = 14f; gravity = Gravity.CENTER
-        setPadding(dp(12), 0, dp(12), 0); minHeight = dp(48)
-        focusSkin(dp(10), N.FILL, 1f); setOnClickListener { action() }
+    private fun touchLabel(text: String, size: Float = 13f) = TextView(this).apply {
+        this.text = text; setTextColor(Color.WHITE); textSize = size; gravity = Gravity.CENTER
+        isSingleLine = true; includeFontPadding = false
+    }
+
+    private fun touchButton(label: String, iconId: Int, action: () -> Unit) = LinearLayout(this).apply {
+        gravity = Gravity.CENTER; orientation = LinearLayout.VERTICAL; contentDescription = label
+        focusSkin(dp(16), 0xE52A2D34.toInt(), 1f)
+        val image = ImageView(context).apply { setImageResource(iconId); setColorFilter(Color.WHITE) }
+        addView(image, LinearLayout.LayoutParams(dp(24), dp(24)))
+        addView(touchLabel(label, 11f), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
+        setOnClickListener { action() }
     }
 
     private fun buildTouchControls() {
-        playPauseButton = touchButton("Pause") { if (player.playWhenReady) player.pause() else player.play() }
-        playbackStatus = TextView(this).apply { setTextColor(N.TEXT2); textSize = 14f; setPadding(dp(12), dp(6), dp(12), dp(6)) }
+        val playPause = touchButton("Pause", R.drawable.ic_pause) { if (player.playWhenReady) player.pause() else player.play() }
+        playPauseIcon = playPause.getChildAt(0) as ImageView
+        playPauseButton = playPause.getChildAt(1) as TextView
+        playbackStatus = touchLabel("Playing", 12f).apply { setPadding(dp(10), dp(5), dp(10), dp(5)); background = rr(0xFF237B35.toInt(), dp(20)) }
+        liveBadgeMobile = touchLabel("●  LIVE", 14f).apply { setPadding(dp(6), 0, dp(10), 0) }
+        elapsedLabel = touchLabel("00:00", 12f)
+        durationLabel = touchLabel("--:--", 12f)
+        seekBar = SeekBar(this).apply {
+            max = 1000; contentDescription = "Playback position"
+            val blue = ColorStateList.valueOf(0xFF1587FF.toInt())
+            progressTintList = blue; thumbTintList = blue
+            progressBackgroundTintList = ColorStateList.valueOf(0xFF5D616B.toInt())
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onStartTrackingTouch(bar: SeekBar) { scrubbing = true }
+                override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                    if (fromUser && player.duration > 0) elapsedLabel.text = clock(player.duration * progress / 1000)
+                }
+                override fun onStopTrackingTouch(bar: SeekBar) {
+                    if (player.isCurrentMediaItemSeekable && player.duration > 0) player.seekTo(player.duration * bar.progress / 1000)
+                    scrubbing = false; updateTouchControls()
+                }
+            })
+        }
+        val actions = mutableListOf(
+            touchButton("−10s", R.drawable.ic_rewind) { seekBy(-10_000) }, playPause,
+            touchButton("+10s", R.drawable.ic_forward) { seekBy(10_000) },
+            touchButton("Go Live", R.drawable.ic_live) { if (replay != null) tune(index) else if (player.isCurrentMediaItemLive) player.seekToDefaultPosition() },
+            touchButton("Quality", R.drawable.ic_quality) { openQuality() },
+            touchButton("Channels", R.drawable.ic_channels) { finish() },
+            touchButton("Fullscreen", R.drawable.ic_fullscreen) { immersive = !immersive; applyFullscreen() },
+        )
+        if (canFloat) actions.add(touchButton("Float", R.drawable.ic_float) { enterFloatingPlayer() })
+        actions.add(touchButton("Audio", R.drawable.ic_audio) { openAudio() })
+        actions.add(touchButton("Fit / Zoom", R.drawable.ic_aspect) { cycleAspect() })
+        touchRow = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            actions.forEach { addView(it, LinearLayout.LayoutParams(dp(64), dp(60)).apply { marginEnd = dp(4) }) }
+        }
+        val scroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(touchRow, FrameLayout.LayoutParams(-2, -2))
+            addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+                if (right - left != oldRight - oldLeft) {
+                    val width = maxOf(dp(64), (right - left) / actions.size - dp(4))
+                    actions.forEach { card -> card.layoutParams = (card.layoutParams as LinearLayout.LayoutParams).apply { this.width = width } }
+                }
+            }
+        }
         touchControls = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(6), dp(4), dp(6), dp(6)); setBackgroundColor(0xE611151D.toInt())
-            addView(playbackStatus)
-            addView(HorizontalScrollView(context).apply {
-                isHorizontalScrollBarEnabled = false
-                addView(LinearLayout(context).apply {
-                    val actions = listOf(touchButton("−10s") { seekBy(-10_000) }, playPauseButton, touchButton("+10s") { seekBy(10_000) },
-                        touchButton("Go Live") { if (replay != null) tune(index) else if (player.isCurrentMediaItemLive) player.seekToDefaultPosition() },
-                        touchButton("Quality") { openQuality() })
-                    actions.forEach { addView(it, LinearLayout.LayoutParams(-2, dp(48)).apply { marginEnd = dp(4) }) }
-                })
-            }, LinearLayout.LayoutParams(-1, -2))
-            addView(HorizontalScrollView(context).apply {
-                isHorizontalScrollBarEnabled = false
-                addView(LinearLayout(context).apply {
-                    addView(touchButton("Channels") { finish() })
-                    addView(touchButton("Fullscreen") { immersive = !immersive; applyFullscreen() })
-                    if (canFloat) addView(touchButton("Float") { enterFloatingPlayer() })
-                    addView(touchButton("Audio") { openAudio() })
-                    addView(touchButton("Fit / Zoom") { cycleAspect() })
-                })
-            }, LinearLayout.LayoutParams(-1, -2))
+            orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(7), dp(10), dp(5)); elevation = dp(8).toFloat()
+            background = rr(0xDF12141A.toInt(), dp(24), 0x66747B87, dp(1))
+            addView(LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL; addView(liveBadgeMobile); addView(playbackStatus)
+            }, LinearLayout.LayoutParams(-1, dp(28)))
+            addView(scroll, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) })
+            addView(View(context).apply { setBackgroundColor(0x557D828D) }, LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(8) })
+            addView(LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(elapsedLabel, LinearLayout.LayoutParams(-2, -2)); addView(seekBar, LinearLayout.LayoutParams(0, dp(36), 1f))
+                addView(durationLabel, LinearLayout.LayoutParams(-2, -2))
+            })
         }
         updateTouchControls()
+    }
+
+    private fun clock(ms: Long): String {
+        if (ms < 0) return "--:--"
+        val s = ms / 1000
+        return if (s >= 3600) String.format(Locale.US, "%02d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
+        else String.format(Locale.US, "%02d:%02d", s / 60, s % 60)
     }
 
     private fun seekBy(delta: Long) {
@@ -262,13 +323,35 @@ class PlayerActivity : Activity() {
 
     private fun updateTouchControls() {
         if (!::playPauseButton.isInitialized || !::player.isInitialized) return
-        playPauseButton.text = if (player.playWhenReady) "Pause" else "Play"
-        playbackStatus.text = when {
+        val playing = player.playWhenReady
+        val status = when {
             player.playbackState == Player.STATE_BUFFERING -> "Buffering…"
-            !player.playWhenReady -> "Paused"
-            replay != null -> "Catch-up"
-            player.isCurrentMediaItemLive -> player.currentLiveOffset.takeIf { it != C.TIME_UNSET && it > 5000 }?.let { "${it / 1000}s behind live" } ?: "Live"
-            else -> "Live TV"
+            !playing -> "Paused"
+            player.isPlaying -> "▶ Playing"
+            else -> "Loading…"
+        }
+        val label = if (playing) "Pause" else "Play"
+        if (playPauseButton.text != label) {
+            playPauseButton.text = label
+            (playPauseButton.parent as View).contentDescription = label
+            playPauseIcon.setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
+        }
+        if (playbackStatus.text != status) {
+            playbackStatus.text = status
+            playbackStatus.background = rr(if (player.isPlaying) 0xFF237B35.toInt() else 0xFF464A54.toInt(), dp(20))
+        }
+        val badge = if (replay != null) "CATCH-UP" else "●  LIVE"
+        liveBadgeMobile.text = android.text.SpannableString(badge).apply {
+            if (replay == null) setSpan(android.text.style.ForegroundColorSpan(0xFFFF3946.toInt()), 0, 1, 0)
+        }
+        val duration = player.duration
+        val canSeek = duration > 0 && player.isCurrentMediaItemSeekable
+        seekBar.isEnabled = canSeek
+        durationLabel.text = clock(duration)
+        if (!scrubbing) {
+            elapsedLabel.text = clock(player.currentPosition)
+            seekBar.progress = if (duration > 0) (player.currentPosition.coerceIn(0, duration).toDouble() * 1000 / duration).toInt() else 0
+            seekBar.secondaryProgress = if (duration > 0) (player.bufferedPosition.coerceIn(0, duration).toDouble() * 1000 / duration).toInt() else 0
         }
     }
 
@@ -373,11 +456,11 @@ class PlayerActivity : Activity() {
     }
 
     private fun showError(t: String, m: String) {
-        errTitle.text = t; errMsg.text = m; errorCard.visibility = View.VISIBLE; retryBtn.requestFocus()
+        errTitle.text = t; errMsg.text = m; errorCard.visibility = View.VISIBLE; if (::touchControls.isInitialized) touchControls.visibility = View.GONE; retryBtn.requestFocus()
         ui.removeCallbacks(hide); hud.visibility = View.GONE; panel.visibility = View.GONE
     }
 
-    private fun hideError() { errorCard.visibility = View.GONE }
+    private fun hideError() { if (::touchControls.isInitialized && errorCard.visibility == View.VISIBLE) touchControls.visibility = View.VISIBLE; errorCard.visibility = View.GONE }
 
     // ---------------------------------------------------------------- info hud
 
@@ -439,12 +522,13 @@ class PlayerActivity : Activity() {
         panelTitle.text = heading; panelItems = items; panelPick = pick
         panelList.adapter?.notifyDataSetChanged()
         ui.removeCallbacks(hide); panel.visibility = View.VISIBLE
+        if (::touchControls.isInitialized) touchControls.elevation = 0f
         val sel = items.indexOfFirst { it.checked }.coerceAtLeast(0)
         (panelList.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(sel, px(120))
         panelList.post { panelList.findViewHolderForAdapterPosition(sel)?.itemView?.requestFocus() }
     }
 
-    private fun closePanel() { panel.visibility = View.GONE; if (barVisible) { qualityBtn.requestFocus(); bump() } }
+    private fun closePanel() { panel.visibility = View.GONE; if (::touchControls.isInitialized) touchControls.elevation = dp(8).toFloat(); if (barVisible) { qualityBtn.requestFocus(); bump() } }
 
     private fun videoTracks(): List<Track> = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
         .flatMap { g -> (0 until g.length).filter { g.isTrackSupported(it) }.map { Track(g.mediaTrackGroup, it, g.getTrackFormat(it)) } }
