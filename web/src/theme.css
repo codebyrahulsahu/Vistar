@@ -262,3 +262,15 @@ body.desktop .sb-downloads{background:transparent;border:0;text-align:left;font-
 
 .hud .seek-controls{gap:12px}
 .hud .seek-notice{font-size:22px;color:var(--text2)}
+
+/* The desktop player uses the entire viewport; only browsing screens scroll. */
+html:has(body.desktop){overflow-x:hidden;overflow-y:scroll}
+html:has(body.desktop .screen.player){overflow:hidden}
+html:has(body.desktop)::-webkit-scrollbar,body.desktop .sidebar::-webkit-scrollbar,body.desktop .list::-webkit-scrollbar{width:12px}
+html:has(body.desktop)::-webkit-scrollbar-track,body.desktop ::-webkit-scrollbar-track{background:#151b25}
+html:has(body.desktop)::-webkit-scrollbar-thumb,body.desktop ::-webkit-scrollbar-thumb{background:#65738a;border:2px solid #151b25;border-radius:8px}
+body.desktop #app:has(.screen.player){width:1920px;zoom:var(--player-zoom,1)!important}
+body.desktop .screen.player{height:var(--player-height,1080px);min-height:0;overflow:hidden}
+body.desktop .player .hud,body.desktop .player .errcard{width:100%;height:100%}
+body.desktop .player .panel{overflow-y:auto}
+.desk-fullscreen{position:absolute;right:36px;top:36px;z-index:6;background:rgba(7,8,10,.75);color:white}

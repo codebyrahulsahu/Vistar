@@ -66,11 +66,16 @@ if (Platform.isWindows) {
   // expressed back in the canvas's own (pre-zoom) units, to clear it on every screen that shows it.
   const SIDEBAR_W = 260
   const sync = () => {
-    const zoom = window.innerWidth / DESKTOP_CANVAS
+    const viewportWidth = document.documentElement.clientWidth
+    const playerZoom = window.innerWidth / 1920
+    const zoom = viewportWidth / DESKTOP_CANVAS
+    app.style.setProperty('--player-zoom', String(playerZoom))
+    app.style.setProperty('--player-height', `${window.innerHeight / playerZoom}px`)
     ;(app.style as any).zoom = zoom
     document.documentElement.style.setProperty('--sidebar-pad', (SIDEBAR_W / zoom) + 'px')
   }
   sync(); window.addEventListener('resize', sync)
+  new ResizeObserver(sync).observe(document.documentElement)
 } else {
   // Fit the 1920x1080 canvas to the window (a no-op on a 1080p TV; handy when testing on a PC).
   const fit = () => {

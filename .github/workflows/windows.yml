@@ -35,6 +35,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view v0.5.0-windows.4 *> $null
+          gh release view v0.5.0-windows.5 *> $null
           if ($LASTEXITCODE -eq 0) { exit 0 }
-          gh release create v0.5.0-windows.4 artifacts/Vistaar-Setup-Windows-x64.exe --target ${{ github.sha }} --title "Vistaar for Windows 10 (64-bit)" --notes "YouTube now opens inside the Vistaar window. The setup EXE is unsigned. Offline show downloads are not available." --latest=false
+          gh release create v0.5.0-windows.5 artifacts/Vistaar-Setup-Windows-x64.exe --target ${{ github.sha }} --title "Vistaar for Windows 10 (64-bit)" --notes "Full-window desktop player and visible browsing scrollbar. The setup EXE is unsigned. Offline show downloads are not available." --latest=false

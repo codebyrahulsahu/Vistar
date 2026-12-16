@@ -96,7 +96,18 @@ export function playerScreen(p: Params): Screen {
     ? h('div', { class: 'btn small close deskback', f: true, onclick: () => leave() }, icon('left', 22), 'Back to channels')
     : null
 
-  const el = h('div', { class: 'screen player' }, video, hud, loading, panel, errCard, ...(deskBack ? [deskBack] : []))
+  const fullscreen = Platform.isWindows ? h('button', {
+    class: 'btn small desk-fullscreen', type: 'button', f: true,
+    onclick: () => {
+      const action = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
+      action.catch(() => {})
+    },
+  }, 'Full screen') : null
+  const updateFullscreenButton = () => {
+    if (fullscreen) fullscreen.textContent = !!document.fullscreenElement ? 'Exit full screen' : 'Full screen'
+  }
+
+  const el = h('div', { class: 'screen player' }, video, hud, loading, panel, errCard, deskBack, fullscreen)
 
   engine.onFirstFrame = () => { loading.textContent = ''; Catalog.clearBad(channels[index].id); retries = 0 }
   engine.onTracks = () => labels()
@@ -244,12 +255,16 @@ export function playerScreen(p: Params): Screen {
   return {
     el,
     mount() {
+      document.addEventListener('fullscreenchange', updateFullscreenButton)
       video.style.objectFit = ASPECTS[aspect][0]
       // The HUD (with the "Back to channels" button) only shows on a remote key press; a mouse has no such thing,
       // so without this a desktop viewer has no way back out of a playing channel at all.
       if (Platform.isWindows) { el.addEventListener('mousemove', () => reveal(false)); el.addEventListener('click', () => { if (!hudOn()) showInfo(true) }) }
     },
-    unmount() { gen++; engine.stop(); clearTimeout(hideTimer); clearInterval(tickTimer) },
+    unmount() {
+      document.removeEventListener('fullscreenchange', updateFullscreenButton)
+      if (Platform.isWindows && document.fullscreenElement) document.exitFullscreen().catch(() => {})
+      gen++; engine.stop(); clearTimeout(hideTimer); clearInterval(tickTimer) },
     onBack() {
       if (panelOpen) { closePanel(); return true }
       if (errorShown) { leave(); return true }
