@@ -19,6 +19,7 @@ import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.SurfaceView
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -172,7 +173,9 @@ class PlayerActivity : Activity() {
                     if (retries++ < 2) scheduleReconnect { tune(index) }
                     else { Catalog.markBad(channels[index].id); showError("Playback error", "The stream stopped (${e.errorCodeName}). Check your connection and try again.") }
                 }
-                override fun onTracksChanged(tracks: androidx.media3.common.Tracks) { updateLabels(); applySavedAudio(); if (audioStatus() != "NO_AUDIO_TRACK") noAudio.visibility = View.GONE }
+                override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                    if (tracks.groups.any { group -> (0 until group.length).any { group.getTrackFormat(it).drmInitData != null } }) stopVideoRecording()
+                    updateLabels(); applySavedAudio(); if (audioStatus() != "NO_AUDIO_TRACK") noAudio.visibility = View.GONE }
                 override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { updateTouchControls() }
                 override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
                     if (pendingResume == C.TIME_UNSET || resolvedGeneration != gen || timeline.isEmpty || !this@PlayerActivity.player.isCurrentMediaItemLive) return
@@ -319,7 +322,9 @@ class PlayerActivity : Activity() {
     }
 
     private fun recordingAllowed(): Boolean = replay == null && !errorShown &&
-        player.playbackState == Player.STATE_READY && player.currentMediaItem?.localConfiguration?.drmConfiguration == null
+        player.playbackState == Player.STATE_READY && player.currentMediaItem?.localConfiguration?.drmConfiguration == null &&
+        player.currentTracks.groups.none { group -> (0 until group.length).any { group.getTrackFormat(it).drmInitData != null } } &&
+        (pv.videoSurfaceView as? SurfaceView)?.holder?.surface?.isValid == true
 
     @Suppress("DEPRECATION")
     private fun toggleRecording() {
@@ -327,7 +332,7 @@ class PlayerActivity : Activity() {
         if (recordRequestPending) return
         if (!recordingAllowed()) { Toast.makeText(this, "Recording is available only for playing, unprotected live channels.", Toast.LENGTH_SHORT).show(); return }
         AlertDialog.Builder(this).setTitle("Record live video?")
-            .setMessage("Vistaar can record its own playback audio if Android allows it. It does not use the microphone. On Android 14+, choose this app if offered; on older devices the whole screen may be recorded.")
+            .setMessage("Only the live video is saved; player controls, notifications and other apps are not included. Android asks for screen-capture consent to enable eligible playback audio. The microphone is not used.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Continue") { _, _ ->
                 if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -357,12 +362,13 @@ class PlayerActivity : Activity() {
         if (requestCode != recordRequestCode) return
         recordRequestPending = false
         if (Build.VERSION.SDK_INT < 29 || resultCode != RESULT_OK || data == null || !recordingAllowed() || channels[index].id != recordChannel) return
-        val metrics = resources.displayMetrics
+        val view = pv.videoSurfaceView as? SurfaceView ?: return
+        val bounds = view.holder.surfaceFrame
         try {
             startForegroundService(Intent(this, PlayerRecordingService::class.java).setAction(PlayerRecordingService.START)
                 .putExtra(PlayerRecordingService.CONSENT, data)
-                .putExtra(PlayerRecordingService.AUDIO, checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED).putExtra(PlayerRecordingService.WIDTH, metrics.widthPixels)
-                .putExtra(PlayerRecordingService.HEIGHT, metrics.heightPixels).putExtra(PlayerRecordingService.DENSITY, metrics.densityDpi))
+                .putExtra(PlayerRecordingService.AUDIO, checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED).putExtra(PlayerRecordingService.WIDTH, bounds.width())
+                .putExtra(PlayerRecordingService.HEIGHT, bounds.height()).putExtra(PlayerRecordingService.SOURCE, view.holder.surface))
         } catch (_: Exception) { Toast.makeText(this, "Could not start video recording", Toast.LENGTH_SHORT).show() }
     }
 

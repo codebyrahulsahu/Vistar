@@ -74,9 +74,9 @@ internal class PlaybackAudio(projection: MediaProjection, uid: Int, private val 
                         if (n < 0) break
                         val time = frames * 1_000_000 / sampleRate
                         nanosleepIfEmpty(n, running)
-                        codec.queueInputBuffer(i, 0, n, time, if (running) 0 else MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                        frames += n / (channels * 2)
                         eos = !running
+                        codec.queueInputBuffer(i, 0, n, time, if (eos) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
+                        frames += n / (channels * 2)
                     }
                 }
                 var out = codec.dequeueOutputBuffer(info, 5000)

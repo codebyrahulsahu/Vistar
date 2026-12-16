@@ -35,5 +35,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v0.5-mobile.5 >/dev/null 2>&1; then exit 0; fi
-          gh release create v0.5-mobile.5 Vistaar-Mobile.apk --target "$GITHUB_SHA" --title 'Vistaar Mobile for Android' --notes 'Debug-signed Android 6.0+ APK. Persistent live segment storage and recording updates. Physical-device playback is not verified.' --latest=false
+          if gh release view v0.5-mobile.6 >/dev/null 2>&1; then exit 0; fi
+          gh release create v0.5-mobile.6 Vistaar-Mobile.apk --target "$GITHUB_SHA" --title 'Vistaar Mobile for Android' --notes 'Debug-signed Android 6.0+ APK. Clean live video recording excludes controls and overlays. Physical-device playback is not verified.' --latest=false

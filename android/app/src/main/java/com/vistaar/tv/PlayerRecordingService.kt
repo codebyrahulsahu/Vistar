@@ -9,8 +9,7 @@ import android.app.Service
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.hardware.display.DisplayManager
-import android.hardware.display.VirtualDisplay
+import android.view.Surface
 import android.media.MediaRecorder
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
@@ -23,8 +22,9 @@ import java.io.File
 import android.provider.MediaStore
 import android.widget.Toast
 import kotlin.math.min
+import androidx.annotation.MainThread
 
-/** Uses Android's consent-based screen capture. It never attempts to capture protected surfaces. */
+/** Encodes only the player's video surface. MediaProjection is used for consent and optional playback audio. */
 class PlayerRecordingService : Service() {
     companion object {
         const val START = "com.vistaar.mobile.record.START"
@@ -32,7 +32,7 @@ class PlayerRecordingService : Service() {
         const val CONSENT = "consent"
         const val WIDTH = "width"
         const val HEIGHT = "height"
-        const val DENSITY = "density"
+        const val SOURCE = "video_surface"
         const val AUDIO = "audio"
         @Volatile var active = false
             private set
@@ -41,7 +41,7 @@ class PlayerRecordingService : Service() {
     }
 
     private var projection: MediaProjection? = null
-    private var display: VirtualDisplay? = null
+    private var frameSource: VideoSurfaceCapture? = null
     private var recorder: MediaRecorder? = null
     private var destination: Uri? = null
     private var videoFile: File? = null
@@ -76,10 +76,11 @@ class PlayerRecordingService : Service() {
                 ?: error("Screen capture unavailable")
             projection = token
             token.registerCallback(projectionCallback, Handler(Looper.getMainLooper()))
+            val source = intent.getParcelableExtra<Surface>(SOURCE)?.takeIf { it.isValid } ?: error("Video output unavailable")
             val w = intent.getIntExtra(WIDTH, 1280).coerceAtLeast(2)
             val h = intent.getIntExtra(HEIGHT, 720).coerceAtLeast(2)
             val shortSide = min(w, h)
-            val scale = min(1.0, min(1920.0 / maxOf(w, h), 1080.0 / shortSide))
+            val scale = min(1.0, min(1280.0 / maxOf(w, h), 720.0 / shortSide))
             val width = ((w * scale).toInt() and -2).coerceAtLeast(2)
             val height = ((h * scale).toInt() and -2).coerceAtLeast(2)
             val video = File.createTempFile("live-video-", ".mp4", cacheDir).also { videoFile = it }
@@ -94,16 +95,19 @@ class PlayerRecordingService : Service() {
             writer.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
             writer.setVideoEncoder(MediaRecorder.VideoEncoder.H264)
             writer.setVideoSize(width, height)
-            writer.setVideoFrameRate(30)
+            writer.setVideoFrameRate(24)
             writer.setVideoEncodingBitRate(4_000_000)
             writer.setOutputFile(video.absolutePath)
             writer.setOnErrorListener { _, _, _ -> finishRecording() }
             writer.prepare()
-            display = token.createVirtualDisplay("Vistaar recording", width, height, intent.getIntExtra(DENSITY, 160), DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, writer.surface, null, null)
-                ?: error("Capture display unavailable")
+            val capture = VideoSurfaceCapture(source, writer.surface, width, height) {
+                Handler(Looper.getMainLooper()).post { finishRecording() }
+            }
+            frameSource = capture
             writer.start()
             started = true
             active = true
+            capture.start()
             runCatching { audio?.start() }
         } catch (_: Exception) {
             Toast.makeText(this, "Could not start video recording", Toast.LENGTH_SHORT).show()
@@ -112,12 +116,17 @@ class PlayerRecordingService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun finishRecording() {
+    @MainThread private fun finishRecording() {
         if (stopping) return
         stopping = true
         active = false
+        val capture = frameSource.also { frameSource = null }
+        if (capture != null) capture.stop { Handler(Looper.getMainLooper()).post { finalizeVideo() } }
+        else finalizeVideo()
+    }
+
+    private fun finalizeVideo() {
         val saved = started && runCatching { recorder?.stop(); true }.getOrDefault(false)
-        runCatching { display?.release() }; display = null
         runCatching { recorder?.release() }; recorder = null
         val video = videoFile
         val sound = audioFile
