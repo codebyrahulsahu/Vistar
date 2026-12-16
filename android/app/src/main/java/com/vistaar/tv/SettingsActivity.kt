@@ -39,12 +39,24 @@ class SettingsActivity : Activity() {
     /** Logs this TV out on Jio's side first (so it stops counting against the device limit), then clears the local sign-in. */
     private fun signOut() {
         if (signingOut) return
+        if (!Store.loggedIn) {
+            android.app.AlertDialog.Builder(this).setMessage("You are not signed in to Jio.").setPositiveButton("OK", null).show()
+            return
+        }
+        android.app.AlertDialog.Builder(this).setTitle("Sign out to Jio")
+            .setMessage("Sign out from your Jio account?").setNegativeButton("Cancel", null)
+            .setPositiveButton("Sign out") { _, _ -> completeSignOut() }.show()
+    }
+
+    private fun completeSignOut() {
+        if (signingOut || !Store.loggedIn) return
         signingOut = true; signOutState = "Signing out…"; render()
         Thread {
             Api.logoutRemote()
             runOnUiThread {
                 Store.clear(); Store.freeOnly = true; Catalog.reset() // back to the free channels; Jio sign-in stays in Settings
-                startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK)); finish()
+                signingOut = false; signOutState = ""
+                if (!isFinishing && !isDestroyed) render()
             }
         }.start()
     }
@@ -69,12 +81,12 @@ class SettingsActivity : Activity() {
         if (!Store.hasAccess) { startActivity(Intent(this, SplashActivity::class.java)); finish(); return }
         val checked = { Store.prefs.getLong("okAt", 0).let { if (it == 0L) "never" else SimpleDateFormat("d MMM, h:mm a", Locale.getDefault()).format(it) } }
         val info = packageManager.getPackageInfo(packageName, 0)
-        val jio = Store.loggedIn
+        fun jio() = Store.loggedIn
         val langSummary = { val l = Store.langs; if (l.isEmpty()) "All" else l.mapNotNull { LANGUAGES[it] }.sorted().let { n -> if (n.size <= 2) n.joinToString(", ") else "${n.size} languages" } }
         val playlistName = { Store.playlistUrl.let { u -> if (u == Free.DEFAULT) "India (default)" else u.removePrefix("https://").removePrefix("http://").substringAfterLast('/').ifEmpty { u.take(28) } } }
         cats = listOf(
             Cat("Library", R.drawable.ic_channels, "Keep the channel list and your saved channels tidy.") { listOfNotNull(
-                Row("Refresh channels", if (jio) "Re-check which channels your plan includes" else "Reload the free channel list", if (Catalog.scanning) "Checking ${Catalog.scanned}/${Catalog.all.size}" else if (jio) "Checked ${checked()}" else "", 1) { Catalog.start(true); render() },
+                Row("Refresh channels", if (jio()) "Re-check which channels your plan includes" else "Reload the free channel list", if (Catalog.scanning) "Checking ${Catalog.scanned}/${Catalog.all.size}" else if (jio()) "Checked ${checked()}" else "", 1) { Catalog.start(true); render() },
                 Row("Live cache size", "Persistent segment storage on this device", LiveDiskCache.limitLabel(LiveDiskCache.limitMb), 1) {
                     android.app.AlertDialog.Builder(this).setTitle("Live cache size")
                         .setSingleChoiceItems(LiveDiskCache.limits.map(LiveDiskCache::limitLabel).toTypedArray(), LiveDiskCache.limits.indexOf(LiveDiskCache.limitMb)) { dialog, i ->
@@ -90,10 +102,10 @@ class SettingsActivity : Activity() {
             Cat("Startup", R.drawable.ic_play, "Choose the screen Vistaar opens on.") {
                 navTabs().map { (name, _) -> Row(name, kind = 1, selected = name == startTab().first) { Store.startTab = name; render() } }
             },
-            Cat("Account", R.drawable.ic_logout, if (jio) "Manage the account this TV is signed in to." else "You are using the free channels only.") { listOfNotNull(
-                if (jio) Row("Sign out", "Frees this TV on your Jio account and lets you use a different number", signOutState, 1, destructive = true) { signOut() }
+            Cat("Account", R.drawable.ic_logout, if (jio()) "Manage the account this TV is signed in to." else "You are using the free channels only.") { listOfNotNull(
+                if (jio()) Row("Sign out", "Frees this TV on your Jio account and lets you use a different number", signOutState, 1, destructive = true) { signOut() }
                 else Row("Sign in to Jio", "Add your Jio channels, guide and HD", "", 1) { startActivity(Intent(this, LoginActivity::class.java).putExtra("add", true)) },
-                Row("Exit app", "Close the app", "", 1) { confirmExit() }) },
+                Row("Sign out to Jio", "Sign out from your Jio account", "", 1) { signOut() }) },
             Cat("Remote", R.drawable.ic_phone, "Use your phone as a remote and a keyboard.") { listOf(
                 Row("Phone remote", "Navigate and type with your phone", if (RemoteHub.running) "On" else "Off", 1) { startActivity(Intent(this, RemoteActivity::class.java)) }) },
             Cat("About", R.drawable.ic_info, "Share these details if something isn’t working.") { listOfNotNull(
@@ -104,8 +116,8 @@ class SettingsActivity : Activity() {
                 Row("GitHub", "Source code and releases", "fortysev-en/vistaar", 1) { openLink("https://github.com/fortysev-en/vistaar") },
                 Row("Documentation", "Guides and how it works", "fortyseven.dev/projects/vistaar", 1) { openLink("https://fortyseven.dev/projects/vistaar") },
                 Row("Device", "", "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}", 2),
-                if (jio) Row("Channels on your plan", "", "${Catalog.playableChannels().size} of ${Catalog.all.size}", 2) else null,
-                if (jio) Row("Plan last checked", "", checked(), 2) else null) }
+                if (jio()) Row("Channels on your plan", "", "${Catalog.playableChannels().size} of ${Catalog.all.size}", 2) else null,
+                if (jio()) Row("Plan last checked", "", checked(), 2) else null) }
         )
         val back = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL; focusSkin(px(26), N.SURFACE, 1.04f); setPadding(px(16), 0, px(22), 0)
@@ -210,7 +222,7 @@ class SettingsActivity : Activity() {
                 setOnClickListener { if (current != i) { current = i; render(); scroll.scrollTo(0, 0) } }
             }, LinearLayout.LayoutParams(-1, settingSize(68, 46)).apply { bottomMargin = settingSize(6, 3) })
         }
-        val cat = cats[current]; title.text = cat.label; intro.text = cat.intro
+        val cat = cats[current]; title.text = cat.label; intro.text = if (cat.label == "Account" && !Store.loggedIn) "You are using the free channels only." else if (cat.label == "Account") "Manage the account this TV is signed in to." else cat.intro
         rowsBox.removeAllViews()
         cat.rows().forEach { r ->
             rowsBox.addView(LinearLayout(this).apply {

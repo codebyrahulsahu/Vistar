@@ -21,6 +21,10 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.view.SurfaceView
 import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.ViewConfiguration
+import android.media.AudioManager
+import kotlin.math.roundToInt
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -206,6 +210,7 @@ class PlayerActivity : Activity() {
         buildOverlay(); buildPanel(); buildError()
         if (phone) {
             buildTouchControls()
+            installVideoSwipes()
             pv.setOnClickListener {
                 if (!controlsLocked && !panelOpen && !errorShown) showMobileControls(!touchVisible)
             }
@@ -218,6 +223,7 @@ class PlayerActivity : Activity() {
             addView(pv, FrameLayout.LayoutParams(-1, -1))
             addView(hud, FrameLayout.LayoutParams(-1, -1))
             if (phone) {
+                addView(swipeIndicator, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
                 addView(mobileHeader, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { setMargins(dp(8), dp(8), dp(8), 0) })
                 addView(centerControls, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
                 addView(touchControls, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(dp(8), 0, dp(8), dp(8)) })
@@ -456,6 +462,7 @@ class PlayerActivity : Activity() {
     override fun onPictureInPictureModeChanged(active: Boolean, config: android.content.res.Configuration) {
         super.onPictureInPictureModeChanged(active, config)
         showMobileControls(!active, allowUnlock = !active)
+        if (active && ::swipeIndicator.isInitialized) { ui.removeCallbacks(dismissSwipe); swipeIndicator.visibility = View.GONE }
         if (active) { ui.removeCallbacks(hide); hud.visibility = View.GONE; panel.visibility = View.GONE; noAudio.visibility = View.GONE }
     }
 
@@ -576,7 +583,115 @@ class PlayerActivity : Activity() {
         }
     }
 
+    private lateinit var swipeIndicator: LinearLayout
+    private val dismissSwipe = Runnable { swipeIndicator.visibility = View.GONE }
+
+    private fun installVideoSwipes() {
+        val symbol = ImageView(this).apply { setColorFilter(Color.WHITE) }
+        val percentage = mobileText("", 20, bold = true)
+        swipeIndicator = LinearLayout(this).apply {
+            gravity = Gravity.CENTER; visibility = View.GONE; elevation = dp(12).toFloat()
+            background = rr(0xDC16191F.toInt(), dp(20), N.HAIR, dp(1))
+            setPadding(dp(17), dp(10), dp(17), dp(10))
+            addView(symbol, LinearLayout.LayoutParams(dp(24), dp(24)))
+            addView(percentage, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(9) })
+        }
+        val audio = getSystemService(AUDIO_SERVICE) as AudioManager
+        volumeControlStream = AudioManager.STREAM_MUSIC
+        val slop = ViewConfiguration.get(this).scaledTouchSlop * 1.5f
+        var x = 0f; var y = 0f; var origin = 0f; var initial = 0f
+        var volume = false; var maximum = 1; var applied = -1
+        var tracking = false; var swiping = false; var cancelled = false
+        pv.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    tracking = !errorShown && !panelOpen && !controlsLocked &&
+                        (Build.VERSION.SDK_INT < 26 || !isInPictureInPictureMode)
+                    swiping = false; cancelled = false
+                    x = event.x; y = event.y; volume = x < v.width / 2f
+                    tracking
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!tracking) return@setOnTouchListener false
+                    if (event.pointerCount != 1 || errorShown || panelOpen || controlsLocked) cancelled = true
+                    if (cancelled) return@setOnTouchListener true
+                    val dy = y - event.y; val dx = kotlin.math.abs(event.x - x)
+                    if (!swiping) {
+                        if (dx > slop && dx >= kotlin.math.abs(dy)) cancelled = true
+                        if (cancelled || kotlin.math.abs(dy) <= maxOf(slop, dx * 1.25f)) return@setOnTouchListener true
+                        swiping = true; origin = y - kotlin.math.sign(dy) * slop
+                        maximum = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                        applied = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+                        initial = if (volume) applied.toFloat() / maximum else window.attributes.screenBrightness.takeIf { it >= 0f }
+                            ?: (android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, 128) / 255f)
+                        symbol.setImageResource(if (volume) R.drawable.ic_audio else android.R.drawable.ic_menu_day)
+                        swipeIndicator.contentDescription = if (volume) "Volume" else "Brightness"
+                        ui.removeCallbacks(dismissSwipe)
+                    }
+                    val value = (initial + (origin - event.y) / (v.height * .75f).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                    val actual = if (volume) {
+                        val target = (value * maximum).roundToInt()
+                        if (target != applied) {
+                            runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0) }
+                            applied = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+                        }
+                        applied.toFloat() / maximum
+                    } else {
+                        val brightness = value.coerceAtLeast(.01f)
+                        window.attributes = window.attributes.apply { screenBrightness = brightness }
+                        value
+                    }
+                    percentage.text = "${(actual * 100).roundToInt()}%"
+                    swipeIndicator.visibility = View.VISIBLE
+                    true
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> { cancelled = true; tracking }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (!tracking) return@setOnTouchListener false
+                    tracking = false
+                    if (swiping) ui.postDelayed(dismissSwipe, 450)
+                    else if (!cancelled && event.actionMasked == MotionEvent.ACTION_UP) v.performClick()
+                    true
+                }
+                else -> tracking
+            }
+        }
+    }
+
+    private fun buildMobileError() {
+        errTitle = mobileText("", 27, bold = true).apply { gravity = Gravity.CENTER; letterSpacing = .025f }
+        errMsg = mobileText("", 16, 0xFFE2E8F0.toInt()).apply { gravity = Gravity.CENTER; setLineSpacing(dp(3).toFloat(), 1f) }
+        fun button(label: String, primary: Boolean, action: () -> Unit) = mobileText(label, 15, if (primary) 0xFF0D0E12.toInt() else Color.WHITE, true).apply {
+            gravity = Gravity.CENTER; isFocusable = true
+            background = rr(if (primary) Color.WHITE else 0xFF1F2430.toInt(), dp(24), N.HAIR, dp(1))
+            setOnClickListener { action() }
+        }
+        retryBtn = button("Try again", true) { hideError(); retries = 0; tune(index) }
+        errorCard = FrameLayout(this).apply {
+            visibility = View.GONE; setBackgroundColor(0xF207080A.toInt()); isClickable = true
+            addView(android.widget.ScrollView(context).apply {
+                isFillViewport = true
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(52), dp(8), dp(52), dp(8))
+                    addView(FrameLayout(context).apply {
+                        background = rr(0xFF1E222D.toInt(), dp(36), N.HAIR, dp(1)); elevation = dp(3).toFloat()
+                        addView(ImageView(context).apply { setImageResource(R.drawable.ic_warning); setColorFilter(Color.WHITE) }, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER))
+                    }, LinearLayout.LayoutParams(dp(72), dp(72)))
+                    addView(errTitle, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+                    addView(errMsg, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+                    addView(LinearLayout(context).apply {
+                        addView(retryBtn, LinearLayout.LayoutParams(0, dp(48), 1f))
+                        addView(button("Back to channels", false) { finish() }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(12) })
+                    }, LinearLayout.LayoutParams(dp(332), -2).apply { topMargin = dp(16) })
+                }, android.widget.ScrollView.LayoutParams(-1, -2))
+            }, FrameLayout.LayoutParams(-1, -1))
+            addView(button("‹", false) { finish() }.apply { textSize = 26f; contentDescription = "Back to channels" },
+                FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.START).apply { setMargins(dp(8), dp(8), 0, 0) })
+        }
+    }
+
     private fun buildError() {
+        if (phone) { buildMobileError(); return }
         errTitle = txt("", 40, N.TEXT, 600); errMsg = txt("", 22, N.MUTED).apply { gravity = Gravity.CENTER; setLineSpacing(0f, 1.3f) }
         retryBtn = LinearLayout(this).apply {
             gravity = Gravity.CENTER; focusSkin(px(14), N.FILL, 1.04f); setPadding(px(32), 0, px(32), 0)
@@ -602,7 +717,11 @@ class PlayerActivity : Activity() {
     }
 
     private fun showError(t: String, m: String) {
-        errTitle.text = t; errMsg.text = m; errorCard.visibility = View.VISIBLE; showMobileControls(false, allowUnlock = false); retryBtn.requestFocus()
+        if (::swipeIndicator.isInitialized) { ui.removeCallbacks(dismissSwipe); swipeIndicator.visibility = View.GONE }
+        val displayed = if (phone) m.replace(". Check your connection and try again.", ".\nCheck your connection and try again.") else m
+        errTitle.text = t; errMsg.text = if (phone && '\n' in displayed) android.text.SpannableString(displayed).apply {
+            setSpan(android.text.style.ForegroundColorSpan(0xFF94A3B8.toInt()), displayed.indexOf('\n') + 1, displayed.length, 0)
+        } else displayed; errorCard.visibility = View.VISIBLE; showMobileControls(false, allowUnlock = false); retryBtn.requestFocus()
         ui.removeCallbacks(hide); hud.visibility = View.GONE; panel.visibility = View.GONE
     }
 
