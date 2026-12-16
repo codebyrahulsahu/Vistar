@@ -38,6 +38,7 @@ app.whenReady().then(() => {
   const assertLocal = event => {
     if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame || event.senderFrame.url !== trustedURL) throw new Error('Untrusted desktop caller')
   }
+  ipcMain.handle('minimize-window', event => { assertLocal(event); win.minimize() })
   ipcMain.handle('close-youtube', event => { assertLocal(event); closeYouTube() })
   ipcMain.handle('open-youtube', async (event, home) => {
     assertLocal(event)

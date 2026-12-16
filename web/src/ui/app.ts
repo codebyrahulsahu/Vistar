@@ -33,6 +33,7 @@ let deskSidebar: HTMLElement | null = null
 // (Player, Login, Language, Rename, Disclaimer) are full-bleed takeovers and get the floating Back button instead.
 const HAS_OWN_BACK = new Set<Name>(['home', 'player', 'jiotv', 'freetv', 'hd', 'favs', 'guide', 'search', 'settings', 'playlist'])
 const SIDEBAR_SCREENS = new Set<Name>(['home', 'jiotv', 'freetv', 'hd', 'favs', 'guide', 'search', 'settings', 'playlist'])
+const topBrowse = (name: Name) => name === 'home' || name === 'freetv' || name === 'hd'
 const SIDEBAR_ICON: { [n: string]: string } = { home: 'home', jiotv: 'tv', freetv: 'tv', hd: 'tv', guide: 'guide', favs: 'star' }
 
 function youtubeButton(className: string, home = false): HTMLElement | null {
@@ -102,7 +103,7 @@ export const App = {
     const host = document.getElementById('app')!
     clear(host)
     this.name = name; this.params = params
-    if (Platform.isWindows) { document.body.classList.toggle('desktop-home-on', name === 'home'); window.scrollTo(0, 0) }
+    if (Platform.isWindows) { document.body.classList.toggle('desktop-home-on', topBrowse(name)); window.scrollTo(0, 0) }
     const s = factories[name](params)
     this.screen = s
     host.appendChild(s.el); setRoot(s.el); setFocus(null)
@@ -110,7 +111,7 @@ export const App = {
     // Every screen that already has its own way back (the header's own Home tab, or a dedicated back/Home link
     // like Settings' or Playlist's) doesn't need the generic one too -- it would just sit on top of that one.
     if (deskBackBtn) deskBackBtn.style.display = HAS_OWN_BACK.has(name) ? 'none' : ''
-    if (deskSidebar) { document.body.classList.toggle('sidebar-on', name !== 'home' && SIDEBAR_SCREENS.has(name)); refreshSidebar() }
+    if (deskSidebar) { document.body.classList.toggle('sidebar-on', !topBrowse(name) && SIDEBAR_SCREENS.has(name)); refreshSidebar() }
   },
 
   /** The first screen to show for the current sign-in state. */
@@ -187,8 +188,8 @@ export function makeHeader(active: Name): Header {
   const el = h('div', { class: 'header' },
     h('div', { class: 'brand' }, brandMark(40), 'Vistaar'),
     nav,
-    Platform.isWindows && active !== 'home' && active !== 'search' && h('button', { class: 'desktop-search-launch', type: 'button', f: true, onclick: () => App.go('search') }, icon('search', 26), 'Search channels'),
-    h('div', { class: 'hright' }, Platform.isWindows && active === 'home' && youtubeButton('home-youtube', true), status, clock, refresh, h('div', { class: 'circle', f: true, onclick: () => App.go('settings') }, icon('settings', 24))))
+    Platform.isWindows && !topBrowse(active) && active !== 'search' && h('button', { class: 'desktop-search-launch', type: 'button', f: true, onclick: () => App.go('search') }, icon('search', 26), 'Search channels'),
+    h('div', { class: 'hright' }, Platform.isWindows && topBrowse(active) && youtubeButton('home-youtube', true), Platform.isWindows && topBrowse(active) && (window as any).vistaarDesktop?.minimize && h('button', { class: 'home-minimize', type: 'button', title: 'Minimize window', 'aria-label': 'Minimize window', f: true, onclick: () => (window as any).vistaarDesktop.minimize() }, '−'), status, clock, refresh, h('div', { class: 'circle', f: true, onclick: () => App.go('settings') }, icon('settings', 24))))
   return { el, update, firstFocus: nav.children[1] as HTMLElement }
 }
 

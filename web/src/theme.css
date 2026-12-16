@@ -300,3 +300,12 @@ body.desktop .desktop-home .home-channel{width:260px;height:195px;background:non
 .home-youtube:hover,.home-youtube.focus{background:var(--sel)}
 html:has(.desktop-home .home-youtube[aria-pressed=true]){overflow:hidden}
 @media (max-width:900px){body.desktop .desktop-home .header .clock{display:none}}
+
+/* Match Home's page scroll and toolbar across the desktop channel shelves. */
+html:has(body.desktop-home-on)::-webkit-scrollbar{width:14px}
+html:has(body.desktop-home-on)::-webkit-scrollbar-track{background:#121925}
+html:has(body.desktop-home-on)::-webkit-scrollbar-thumb{background:#7a8aa4;border:2px solid #121925;border-radius:8px}
+.browse-title{position:absolute;top:105px;left:96px;font-size:31px;color:var(--text2);margin:0;font-weight:600}
+.home-minimize{display:grid;place-items:center;width:42px;height:42px;margin-right:12px;border:1px solid var(--hair);border-radius:50%;background:var(--glass);color:var(--text);font-size:28px}
+.home-minimize:hover,.home-minimize.focus{background:var(--sel)}
+.home-more{align-self:start;margin:42px 0 0 10px;white-space:nowrap;color:var(--text)}
