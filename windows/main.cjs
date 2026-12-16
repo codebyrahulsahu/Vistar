@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell } = require('electron')
+const { app, BrowserWindow, ipcMain, WebContentsView } = require('electron')
 const { join } = require('node:path')
 const { pathToFileURL } = require('node:url')
 const relay = require('./relay.cjs')
@@ -14,13 +14,57 @@ app.whenReady().then(() => {
   win.webContents.on('will-navigate', event => event.preventDefault())
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
-  ipcMain.handle('open-youtube', event => {
-    if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame || event.senderFrame.url !== trustedURL) throw new Error('Untrusted YouTube caller')
-    return shell.openExternal('https://www.youtube.com/')
+  let youtube = null
+  const layoutYouTube = () => {
+    if (!youtube) return
+    const [width, height] = win.getContentSize()
+    youtube.setBounds({ x: 260, y: 0, width: Math.max(0, width - 260), height })
+  }
+  const closeYouTube = () => {
+    if (!youtube) return
+    const view = youtube
+    youtube = null
+    win.contentView.removeChildView(view)
+    view.webContents.close()
+  }
+  win.setMinimumSize(700, 450)
+  win.on('resize', layoutYouTube)
+  win.on('close', closeYouTube)
+  const assertLocal = event => {
+    if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame || event.senderFrame.url !== trustedURL) throw new Error('Untrusted desktop caller')
+  }
+  ipcMain.handle('close-youtube', event => { assertLocal(event); closeYouTube() })
+  ipcMain.handle('open-youtube', async event => {
+    assertLocal(event)
+    if (youtube) return
+    // Remote content runs as a separate sandboxed view, without the Vistaar preload or session.
+    const view = new WebContentsView({ webPreferences: {
+      partition: 'persist:youtube', sandbox: true, contextIsolation: true, nodeIntegration: false,
+    } })
+    const contents = view.webContents
+    const allowed = raw => {
+      try { const url = new URL(raw); return url.protocol === 'https:' && url.hostname === 'www.youtube.com' }
+      catch { return false }
+    }
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    contents.session.setPermissionCheckHandler(() => false)
+    contents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
+    const denyDownload = event => event.preventDefault()
+    const session = contents.session
+    session.on('will-download', denyDownload)
+    contents.once('destroyed', () => session.removeListener('will-download', denyDownload))
+    for (const name of ['will-navigate', 'will-redirect']) {
+      contents.on(name, (event, url) => { if (!allowed(event.url ?? url)) event.preventDefault() })
+    }
+    youtube = view
+    win.contentView.addChildView(view)
+    layoutYouTube()
+    try { await contents.loadURL('https://www.youtube.com/') }
+    catch (error) { if (youtube === view) { closeYouTube(); throw error } }
   })
   for (const method of ['fetchBytes', 'postBytes']) {
     ipcMain.handle(`relay:${method}`, (event, payload) => {
-      if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame || event.senderFrame.url !== trustedURL) throw new Error('Untrusted relay caller')
+      assertLocal(event)
       return new Promise(resolve => relay[method](payload, resolve))
     })
   }

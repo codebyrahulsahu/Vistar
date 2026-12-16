@@ -4,4 +4,4 @@ contextBridge.exposeInMainWorld('vistaarRelay', {
   postBytes: payload => ipcRenderer.invoke('relay:postBytes', payload),
 })
 
-contextBridge.exposeInMainWorld('vistaarDesktop', { openYouTube: () => ipcRenderer.invoke('open-youtube') })
+contextBridge.exposeInMainWorld('vistaarDesktop', { openYouTube: () => ipcRenderer.invoke('open-youtube'), closeYouTube: () => ipcRenderer.invoke('close-youtube') })

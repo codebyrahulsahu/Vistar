@@ -43,8 +43,19 @@ function buildSidebar(): HTMLElement {
     h('div', { class: 'sb-brand' }, brandMark(32), 'Vistaar'),
     navBox, pinLabel, pinBox,
     (window as any).vistaarDesktop && h('button', { class: 'sb-settings sb-downloads', type: 'button',
-      onclick: () => (window as any).vistaarDesktop.openYouTube().catch(() => menu(
-        h('h3', null, 'Could not open YouTube in your browser'), [{ label: 'Close', act: () => {} }])) }, 'YouTube ↗'),
+      onclick: async (event: Event) => {
+        const button = event.currentTarget as HTMLButtonElement
+        const desktop = (window as any).vistaarDesktop
+        const open = button.getAttribute('aria-pressed') === 'true'
+        button.setAttribute('aria-pressed', String(!open))
+        button.textContent = open ? 'YouTube' : 'Close YouTube'
+        try { await (open ? desktop.closeYouTube() : desktop.openYouTube()) }
+        catch {
+          button.setAttribute('aria-pressed', 'false')
+          button.textContent = 'YouTube'
+          menu(h('h3', null, 'Could not load YouTube'), [{ label: 'Close', act: () => {} }])
+        }
+      }, 'aria-pressed': 'false' }, 'YouTube'),
     h('button', { class: 'sb-settings sb-downloads', type: 'button', onclick: () => menu(
       h('div', null, h('h3', null, 'Downloads'), h('p', null, 'Offline downloads are not available. This app plays live TV and provider-supported catch-up online.')),
       [{ label: 'Close', act: () => {} }]) }, 'Downloads'),
@@ -77,6 +88,8 @@ export const App = {
   register(name: Name, f: (p: any) => Screen) { factories[name] = f },
 
   go(name: Name, params?: any) {
+    const youtube = deskSidebar?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')
+    if (youtube) youtube.click()
     if (this.screen && this.screen.unmount) this.screen.unmount()
     closeDialog()
     const host = document.getElementById('app')!
