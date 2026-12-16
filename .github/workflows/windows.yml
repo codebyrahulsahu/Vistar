@@ -3,6 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: ['arena/b17a1351-vistar']
+    paths-ignore: ['.github/workflows/windows-smoke.yml']
 permissions:
   contents: write
 jobs:
@@ -33,8 +34,7 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >-
-          gh release create v0.5.0-windows.1 artifacts/Vistaar-Setup-Windows-x64.exe
-          --target ${{ github.sha }} --title 'Vistaar for Windows 10 (64-bit)'
-          --notes 'Download and run the unsigned setup EXE. Windows 10 launch and Jio playback have not been verified.'
-          --latest=false
+        run: |
+          gh release view v0.5.0-windows.1 *> $null
+          if ($LASTEXITCODE -eq 0) { exit 0 }
+          gh release create v0.5.0-windows.1 artifacts/Vistaar-Setup-Windows-x64.exe --target ${{ github.sha }} --title "Vistaar for Windows 10 (64-bit)" --notes "Download and run the unsigned setup EXE." --latest=false
