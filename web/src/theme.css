@@ -309,3 +309,12 @@ html:has(body.desktop-home-on)::-webkit-scrollbar-thumb{background:#7a8aa4;borde
 .home-minimize{display:grid;place-items:center;width:42px;height:42px;margin-right:12px;border:1px solid var(--hair);border-radius:50%;background:var(--glass);color:var(--text);font-size:28px}
 .home-minimize:hover,.home-minimize.focus{background:var(--sel)}
 .home-more{align-self:start;margin:42px 0 0 10px;white-space:nowrap;color:var(--text)}
+
+.home-size-tools{position:absolute;top:128px;right:96px;z-index:4;display:flex;gap:10px;font-size:22px}
+.home-size-tools .home-youtube{margin:0}
+body.desktop .desktop-free-classic{height:1080px;overflow:hidden}
+.hd-category-picker{display:flex;flex-wrap:wrap;align-items:flex-start;gap:24px;padding:44px 96px 0}
+.hd-category{background:none;color:var(--text);border:0;display:flex;flex-direction:column;align-items:center;gap:10px;font:inherit;font-size:22px;width:148px;cursor:pointer}
+.hd-category-name{text-align:center;min-height:54px;display:grid;place-items:center}
+.hd-category-count{border-radius:50%;height:94px;width:94px;display:grid;place-items:center;background:#1c2941;border:2px solid #4a608a;font-weight:700;font-size:28px}
+.hd-category:hover .hd-category-count,.hd-category.focus .hd-category-count{border-color:var(--accent);background:#2c426a}

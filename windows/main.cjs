@@ -109,6 +109,21 @@ app.whenReady().then(() => {
     if (recording?.busy) throw new Error('Recording still writing')
     return endRecording(keep === true)
   })
+  ipcMain.handle('resize-home-window', (event, action) => {
+    assertLocal(event)
+    if (!['smaller', 'larger', 'reset'].includes(action)) throw new Error('Invalid window size action')
+    if (win.isFullScreen()) return
+    if (win.isMaximized()) win.unmaximize()
+    const bounds = win.getBounds()
+    const area = screen.getDisplayMatching(bounds).workArea
+    const factor = action === 'smaller' ? 0.85 : 1.15
+    const width = Math.min(area.width, Math.max(700, action === 'reset' ? 1280 : Math.round(bounds.width * factor)))
+    const height = Math.min(area.height, Math.max(450, action === 'reset' ? 800 : Math.round(bounds.height * factor)))
+    win.setBounds({ width, height,
+      x: Math.min(area.x + area.width - width, Math.max(area.x, Math.round(bounds.x + (bounds.width - width) / 2))),
+      y: Math.min(area.y + area.height - height, Math.max(area.y, Math.round(bounds.y + (bounds.height - height) / 2))),
+    })
+  })
   ipcMain.handle('minimize-window', event => { assertLocal(event); win.minimize() })
   ipcMain.handle('close-youtube', event => { assertLocal(event); closeYouTube() })
   ipcMain.handle('open-youtube', async (event, home) => {

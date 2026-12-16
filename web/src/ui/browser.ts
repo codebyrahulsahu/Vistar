@@ -3,6 +3,7 @@ import { Catalog, Epg } from '../catalog'
 import { clear, h, icon } from '../dom'
 import { focused, focusFirst, setFocus } from '../nav/focus'
 import { Engine, resolve } from '../playback'
+import { Platform } from '../platform'
 import { Store } from '../store'
 import { GENRES, type Channel, type Program } from '../types'
 import { App, makeHeader, type Name, type Screen } from './app'
@@ -56,7 +57,7 @@ export function browserScreen(kind: Kind, params?: { focusId?: string }): Screen
     h('div', { class: 'col-cats' }, tabs, catBox),
     h('div', { class: 'col-list' }, list.el, empty),
     aside)
-  const el = h('div', { class: 'screen' }, body, header.el)
+  const el = h('div', { class: Platform.isWindows && kind === 'free' ? 'screen desktop-home desktop-free-classic' : 'screen' }, body, header.el)
 
   // ---- data
   function pool(): Channel[] {

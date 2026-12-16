@@ -12,10 +12,10 @@ import { buildRows } from '../homerows'
 /** Home: a hero for what you watched last, then rows (recent, favourites, categories). Port of HomeActivity. */
 const RECENT = -1, FAVS = -2 // stable row keys for the focus-restore below; category rows use their genre id instead
 
-export function homeScreen(p?: { focusId?: string | number; focusRow?: number }, page: 'home' | 'freetv' | 'hd' = 'home'): Screen {
+export function homeScreen(p?: { focusId?: string | number; focusRow?: number }, page: 'home' | 'hd' = 'home'): Screen {
   const header = makeHeader(page)
   const shelfLimit = new Map<number, number>()
-  const pageTitle = page === 'freetv' ? 'Free TV' : 'HD Channels'
+  const pageTitle = 'HD Channels'
   const jio = Store.loggedIn
   let heroCh: Channel | null = null
   let sig = ''
@@ -28,17 +28,22 @@ export function homeScreen(p?: { focusId?: string | number; focusRow?: number },
   // TV: hero/rows are absolutely positioned, so .hcol's own CSS padding-top (218px, for the desktop flow layout
   // below) would just add unwanted empty space above them -- cancel it inline. Desktop needs that padding (it's
   // what pushes the hero down in normal flow), so leave the inline style unset and let the CSS rule apply.
-  const col = h('div', Platform.isWindows ? { class: 'hcol' } : { class: 'hcol', style: { paddingTop: '0' } }, hero, rows)
+  const categories = page === 'hd' ? h('nav', { class: 'hd-category-picker', 'aria-label': 'HD channel categories' }) : null
+  const col = h('div', Platform.isWindows ? { class: 'hcol' } : { class: 'hcol', style: { paddingTop: '0' } }, hero, categories, rows)
   const scroll = h('div', { class: 'hscroll' }, col)
   const loading = h('div', { class: 'empty', style: { left: '96px', top: '260px', fontSize: '28px' } }, page === 'home' ? 'Loading your channels…' : `Loading ${pageTitle}…`)
-  const el = h('div', { class: Platform.isWindows ? 'screen desktop-home' : 'screen' }, backdrop, shade1, shade2, scroll, loading, header.el, page !== 'home' && h('h1', { class: 'browse-title' }, pageTitle))
+  const desktop = (window as any).vistaarDesktop
+  const sizes = page === 'home' && Platform.isWindows && desktop?.resizeHome ? h('div', { class: 'home-size-tools', role: 'group', 'aria-label': 'Window size' },
+    ...([['Smaller', 'smaller'], ['Larger', 'larger'], ['Default size', 'reset']] as const).map(([label, action]) =>
+      h('button', { type: 'button', class: 'home-youtube', f: true, onclick: () => desktop.resizeHome(action).catch(() => {}) }, label))) : null
+  const el = h('div', { class: Platform.isWindows ? 'screen desktop-home' : 'screen' }, backdrop, shade1, shade2, scroll, loading, header.el, sizes, page !== 'home' && h('h1', { class: 'browse-title' }, pageTitle))
 
   const frac = (s: number, e: number) => Math.max(0, Math.min(1, (Date.now() - s) / Math.max(1, e - s)))
   const homePool = (): Channel[] => { const p = Catalog.playableChannels(); return p.length ? p : Catalog.scanning ? [] : Catalog.freeChannels() }
   const groups = new Map<number, Channel[]>()
-  const browsePool = () => page === 'freetv' ? Catalog.freeChannels() : Catalog.playableChannels().concat(Catalog.freeChannels()).filter(c => c.hd)
+  const browsePool = () => Catalog.playableChannels().concat(Catalog.freeChannels()).filter(c => c.hd)
   const play = (c: Channel, rowKey?: number) => App.go('player', { id: c.id,
-    list: page === 'freetv' ? 'free' : page === 'hd' ? 'hd' : 'jio',
+    list: page === 'hd' ? 'hd' : 'jio',
     chs: page === 'home' ? undefined : groups.get(rowKey ?? -1) || browsePool(),
     from: { name: page, params: { focusId: c.id, focusRow: rowKey } } })
 
@@ -114,7 +119,7 @@ export function homeScreen(p?: { focusId?: string | number; focusRow?: number },
     loading.style.display = pool.length ? 'none' : ''
     if (!pool.length && page !== 'home') loading.textContent = Free.loading || Catalog.scanning ? `Loading ${pageTitle}…` : `No ${pageTitle} channels available.`
     hero.style.display = pool.length ? '' : 'none'
-    if (!pool.length) { clear(rows); return }
+    if (!pool.length) { clear(rows); if (categories) clear(categories); sig = ''; return }
     const cats = buildRows(Catalog.playableChannels(), Catalog.freeChannels(), Store.genres, Store.langs, (c) => Free.catName(c.lang))
     const target = page !== 'home' ? Catalog.recents().find(c => pool.some(x => x.id === c.id)) || pool[0] : Catalog.recents()[0] || Catalog.favourites()[0] || (cats[0] && cats[0].list[0]) || pool[0]
     if (!heroCh || heroCh.id !== target.id) bindHero(target)
@@ -144,6 +149,19 @@ export function homeScreen(p?: { focusId?: string | number; focusRow?: number },
     const next = specs.map((s) => s[0] + ':' + s[1].map((c) => c.id + (Catalog.isFav(c.id) ? '*' : '')).join(',')).join('|')
     if (next === sig) return
     sig = next
+    if (categories) {
+      clear(categories)
+      specs.forEach(([label, list, , key]) => {
+        const name = label.slice(0, label.lastIndexOf('  ·  '))
+        categories.appendChild(h('button', { class: 'hd-category', type: 'button', f: true,
+          'aria-label': `${name}, ${list.length} channels`, onclick: () => {
+            const shelf = rows.querySelector<HTMLElement>(`[data-row="${key}"]`)
+            shelf?.scrollIntoView({ block: 'start' })
+            const first = shelf?.querySelector<HTMLElement>('.card')
+            if (first) setFocus(first)
+          } }, h('span', { class: 'hd-category-name' }, name), h('span', { class: 'hd-category-count' }, list.length)))
+      })
+    }
     const keepFocus = focused() && rows.contains(focused())
     clear(rows)
     specs.forEach((s) => { const sct = strip(s[0], s[1], s[2], s[3]); if (sct) rows.appendChild(sct) })
