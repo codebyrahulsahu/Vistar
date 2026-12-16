@@ -1,0 +1,31 @@
+{
+  "name": "vistaar-windows",
+  "version": "0.5.0",
+  "private": true,
+  "description": "Vistaar desktop player for Windows",
+  "main": "windows/main.cjs",
+  "scripts": {
+    "build:web": "npm --prefix web run build -- --min",
+    "build:windows": "npm run build:web && electron-builder --win nsis --x64 --publish never"
+  },
+  "build": {
+    "appId": "com.vistaar.desktop",
+    "productName": "Vistaar",
+    "directories": {
+      "output": "artifacts"
+    },
+    "files": [
+      "windows/*.cjs",
+      "web/dist/**/*",
+      "LICENSE"
+    ],
+    "win": {
+      "artifactName": "Vistaar-Setup-Windows-x64.${ext}",
+      "signAndEditExecutable": false
+    }
+  },
+  "devDependencies": {
+    "electron": "42.11.18",
+    "electron-builder": "26.18.0"
+  }
+}

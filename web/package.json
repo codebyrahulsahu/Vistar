@@ -1,0 +1,22 @@
+{
+  "name": "vistaar-web",
+  "private": true,
+  "version": "0.5.0",
+  "description": "Vistaar for LG webOS (and later Tizen): platform-neutral web core",
+  "scripts": {
+    "build": "node build.mjs",
+    "build:probe": "node build-probe.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "esbuild": "^0.24.0",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  },
+  "dependencies": {
+    "hls.js": "^1.5.17",
+    "shaka-player": "^5.3.8"
+  }
+}
