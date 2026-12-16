@@ -32,7 +32,7 @@ class SettingsActivity : Activity() {
 
     private val portrait get() = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
     private fun dp(value: Int) = (value * resources.displayMetrics.density + .5f).toInt()
-    private fun measure(tv: Int, mobile: Int) = if (portrait) dp(mobile) else px(tv)
+    private fun settingSize(tv: Int, mobile: Int) = if (portrait) dp(mobile) else px(tv)
     private fun settingsText(text: String, tv: Int, mobile: Int, color: Int = N.TEXT, weight: Int = 400, mono: Boolean = false, tag: String? = null) =
         txt(text, tv, color, weight, mono, tag).apply { if (portrait) textSize = mobile.toFloat() }
 
@@ -201,37 +201,37 @@ class SettingsActivity : Activity() {
         cats.forEachIndexed { i, c ->
             val on = i == current
             navBox.addView(LinearLayout(this).apply {
-                gravity = Gravity.CENTER_VERTICAL; focusSkin(measure(14, 10), if (on) N.SEL else Color.TRANSPARENT, 1.02f); setPadding(measure(20, 7), 0, measure(20, 5), 0)
-                addView(icon(c.icon, 26, if (on) N.TEXT else N.MUTED, if (on) "p" else "m"), LinearLayout.LayoutParams(measure(26, 17), measure(26, 17)))
-                addView(txt(c.label, 22, if (on) N.TEXT else N.MUTED, if (on) 600 else 500, tag = if (on) "p" else "s"), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = measure(18, 6) })
-                addView(icon(R.drawable.ic_right, 18, N.DIM, "m"), LinearLayout.LayoutParams(measure(18, 10), measure(18, 10)))
+                gravity = Gravity.CENTER_VERTICAL; focusSkin(settingSize(14, 10), if (on) N.SEL else Color.TRANSPARENT, 1.02f); setPadding(settingSize(20, 7), 0, settingSize(20, 5), 0)
+                addView(icon(c.icon, 26, if (on) N.TEXT else N.MUTED, if (on) "p" else "m"), LinearLayout.LayoutParams(settingSize(26, 17), settingSize(26, 17)))
+                addView(txt(c.label, 22, if (on) N.TEXT else N.MUTED, if (on) 600 else 500, tag = if (on) "p" else "s"), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = settingSize(18, 6) })
+                addView(icon(R.drawable.ic_right, 18, N.DIM, "m"), LinearLayout.LayoutParams(settingSize(18, 10), settingSize(18, 10)))
                 val skin = onFocusChangeListener
                 setOnFocusChangeListener { v, f -> skin.onFocusChange(v, f); if (f && current != i) { current = i; post { render(true) } } }
                 setOnClickListener { if (current != i) { current = i; render(); scroll.scrollTo(0, 0) } }
-            }, LinearLayout.LayoutParams(-1, measure(68, 46)).apply { bottomMargin = measure(6, 3) })
+            }, LinearLayout.LayoutParams(-1, settingSize(68, 46)).apply { bottomMargin = settingSize(6, 3) })
         }
         val cat = cats[current]; title.text = cat.label; intro.text = cat.intro
         rowsBox.removeAllViews()
         cat.rows().forEach { r ->
             rowsBox.addView(LinearLayout(this).apply {
-                gravity = Gravity.CENTER_VERTICAL; setPadding(measure(28, 9), measure(14, 9), measure(28, 7), measure(14, 9)); minimumHeight = measure(92, 52)
-                if (r.kind == 2) background = rr(N.SURFACE, measure(16, 11)) else focusSkin(measure(16, 11), N.SURFACE, if (portrait) 1f else 1.02f)
+                gravity = Gravity.CENTER_VERTICAL; setPadding(settingSize(28, 9), settingSize(14, 9), settingSize(28, 7), settingSize(14, 9)); minimumHeight = settingSize(92, 52)
+                if (r.kind == 2) background = rr(N.SURFACE, settingSize(16, 11)) else focusSkin(settingSize(16, 11), N.SURFACE, if (portrait) 1f else 1.02f)
                 addView(LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
                     addView(settingsText(r.label, 24, 14, if (r.destructive) 0xFFFF6B6B.toInt() else N.TEXT, 500, tag = if (r.destructive) null else "p"))
-                    if (r.desc.isNotEmpty()) addView(settingsText(r.desc, 18, 12, N.MUTED, tag = "s"), LinearLayout.LayoutParams(-1, -2).apply { topMargin = measure(4, 3) })
+                    if (r.desc.isNotEmpty()) addView(settingsText(r.desc, 18, 12, N.MUTED, tag = "s"), LinearLayout.LayoutParams(-1, -2).apply { topMargin = settingSize(4, 3) })
                 }, LinearLayout.LayoutParams(0, -2, 1f))
-                if (r.value.isNotEmpty()) addView(settingsText(r.value, if (r.kind == 2) 20 else 22, 11, N.MUTED, mono = r.kind == 2, tag = "s").apply { if (portrait) { maxWidth = dp(76); gravity = Gravity.END } }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = measure(24, 6) })
+                if (r.value.isNotEmpty()) addView(settingsText(r.value, if (r.kind == 2) 20 else 22, 11, N.MUTED, mono = r.kind == 2, tag = "s").apply { if (portrait) { maxWidth = dp(76); gravity = Gravity.END } }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = settingSize(24, 6) })
                 if (r.selected != null) addView(icon(R.drawable.ic_check, 26, N.ACCENT, "a").apply { visibility = if (r.selected) View.VISIBLE else View.INVISIBLE },
-                    LinearLayout.LayoutParams(measure(26, 14), measure(26, 14)).apply { marginStart = measure(14, 5) })
-                else if (r.kind == 1) addView(icon(R.drawable.ic_right, 18, N.MUTED, "m"), LinearLayout.LayoutParams(measure(18, 12), measure(18, 12)).apply { marginStart = measure(14, 5) })
+                    LinearLayout.LayoutParams(settingSize(26, 14), settingSize(26, 14)).apply { marginStart = settingSize(14, 5) })
+                else if (r.kind == 1) addView(icon(R.drawable.ic_right, 18, N.MUTED, "m"), LinearLayout.LayoutParams(settingSize(18, 12), settingSize(18, 12)).apply { marginStart = settingSize(14, 5) })
                 r.act?.let { a -> setOnClickListener { a() } }
-            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = measure(8, 5) })
+            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = settingSize(8, 5) })
         }
         if (current == cats.lastIndex) { // About: the studio wordmark, white + #E63946
             rowsBox.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(android.widget.ImageView(context).apply { setImageResource(R.drawable.brand_wordmark) }, LinearLayout.LayoutParams(measure(240, 112), measure(53, 25)))
+                addView(android.widget.ImageView(context).apply { setImageResource(R.drawable.brand_wordmark) }, LinearLayout.LayoutParams(settingSize(240, 112), settingSize(53, 25)))
                 addView(settingsText("https://fortyseven.dev", 22, 12, N.TEXT2), LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(14); marginStart = px(2) })
             }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(36); marginStart = px(8) })
         }
