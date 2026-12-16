@@ -14,7 +14,10 @@ import { fmtTime, langName, liveBadge, logoBox, progressBar } from './widgets'
 
 interface Params { id: string; list?: 'jio' | 'free' | 'hd' | 'favs'; chs?: Channel[]; from?: { name: Name; params?: any }; replay?: Program }
 
+let closeFloatingPlayer: (() => void) | null = null
+
 export function playerScreen(p: Params): Screen {
+  closeFloatingPlayer?.()
   const want = p.id
   let channels: Channel[] = p.chs && p.chs.length ? p.chs : p.list === 'favs' ? Catalog.favourites() : (want[0] === 'f' ? Catalog.freeChannels() : Catalog.playableChannels()).filter((c) => p.list !== 'hd' || c.hd)
   let index = channels.findIndex((c) => c.id === want)
@@ -37,7 +40,30 @@ export function playerScreen(p: Params): Screen {
   let replay: Program | null = p.replay || null
   let hideTimer = 0, tickTimer = 0, aspect = 0
   const ASPECTS: Array<[string, string]> = [['contain', 'Fit'], ['cover', 'Zoom'], ['fill', 'Stretch']]
-  let panelOpen = false, errorShown = false
+  let panelOpen = false, errorShown = false, floating = false
+
+  function backToChannels() {
+    if (!Platform.isWindows || replay || errorShown || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) { leave(); return }
+    const title = channels[index].name
+    const close = h('button', { class: 'floating-live-close', type: 'button', title: 'Close floating player', 'aria-label': 'Close floating player', onclick: dismiss }, '×')
+    const caption = h('div', { class: 'floating-live-caption' }, title)
+    const mini = h('section', { class: 'floating-live', 'aria-label': `Floating live player: ${title}` }, caption, close)
+    document.body.appendChild(mini)
+    // Keep the very same video and playback engine so the live stream does not reload.
+    const moveBefore = (mini as HTMLElement & { moveBefore?: (node: Node, before: Node) => void }).moveBefore
+    if (moveBefore) moveBefore.call(mini, video, caption)
+    else mini.insertBefore(video, caption)
+    floating = true
+    closeFloatingPlayer = dismiss
+    engine.onError = () => { caption.textContent = 'Stream interrupted'; engine.stop() }
+    leave()
+
+    function dismiss() {
+      if (closeFloatingPlayer !== dismiss) return
+      closeFloatingPlayer = null
+      gen++; engine.stop(); mini.remove()
+    }
+  }
 
   // ---- overlay
   const logoSlot = h('span'), chName = h('div', { class: 'chn' }), chNum = h('div', { class: 'chnum' })
@@ -90,7 +116,7 @@ export function playerScreen(p: Params): Screen {
   const live = liveBadge()
   const hud = h('div', { class: 'hud hide' },
     h('div', { class: 'grad' }),
-    h('div', { class: 'btn small close', f: true, onclick: () => leave() }, icon('left', 22), 'Back to channels'),
+    h('div', { class: 'btn small close', f: true, onclick: backToChannels }, icon('left', 22), 'Back to channels'),
     h('div', { class: 'info' },
       h('div', { class: 'ch' }, logoSlot, h('div', null, chName, chNum), star),
       ptitle, h('div', { class: 'pmeta' }, live, pmeta), timeRow, seekControls, controls,
@@ -121,7 +147,7 @@ export function playerScreen(p: Params): Screen {
   // HUD is revealed (mousemove/click, or a remote key), so without this a desktop viewer who lets the mouse sit
   // still for 7s has no visible way out of a playing channel.
   const deskBack = Platform.isWindows
-    ? h('div', { class: 'btn small close deskback', f: true, onclick: () => leave() }, icon('left', 22), 'Back to channels')
+    ? h('div', { class: 'btn small close deskback', f: true, onclick: backToChannels }, icon('left', 22), 'Back to channels')
     : null
 
   const fullscreen = Platform.isWindows ? h('button', {
@@ -332,12 +358,15 @@ export function playerScreen(p: Params): Screen {
       clearTimeout(retryTimer); clearTimeout(bufferingTimer)
       document.removeEventListener('fullscreenchange', updateFullscreenButton)
       if (Platform.isWindows && document.fullscreenElement) document.exitFullscreen().catch(() => {})
-      gen++; engine.stop(); clearTimeout(hideTimer); clearInterval(tickTimer) },
+      gen++
+      if (!floating) engine.stop()
+      clearTimeout(hideTimer); clearInterval(tickTimer)
+    },
     onBack() {
       if (panelOpen) { closePanel(); return true }
       if (errorShown) { leave(); return true }
       if (hudOn()) { clearTimeout(hideTimer); hideHud(); return true }
-      leave(); return true
+      backToChannels(); return true
     },
     onKey(a) {
       if (panelOpen || errorShown) return false // let the sheet / error buttons handle focus

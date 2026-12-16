@@ -318,3 +318,10 @@ body.desktop .desktop-free-classic{height:1080px;overflow:hidden}
 .hd-category-name{text-align:center;min-height:54px;display:grid;place-items:center}
 .hd-category-count{border-radius:50%;height:94px;width:94px;display:grid;place-items:center;background:#1c2941;border:2px solid #4a608a;font-weight:700;font-size:28px}
 .hd-category:hover .hd-category-count,.hd-category.focus .hd-category-count{border-color:var(--accent);background:#2c426a}
+
+/* Live TV keeps playing above the channel browser after Back to channels. */
+.floating-live{position:fixed;z-index:1200;right:24px;bottom:24px;width:min(360px,calc(100vw - 48px));aspect-ratio:16/9;overflow:hidden;background:#090b0f;border:1px solid #4f5d75;border-radius:12px;box-shadow:0 10px 35px #000a}
+.floating-live video{display:block;width:100%;height:100%;object-fit:contain}
+.floating-live-caption{position:absolute;bottom:0;left:0;right:0;padding:18px 12px 9px;background:linear-gradient(transparent,#000d);color:#fff;font:14px system-ui;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.floating-live-close{position:absolute;right:7px;top:7px;width:34px;height:34px;display:grid;place-items:center;background:#101522e8;color:#fff;border:1px solid #7689a6;border-radius:50%;font:24px/1 system-ui;cursor:pointer}
+.floating-live-close:hover,.floating-live-close:focus-visible{background:#384963}
