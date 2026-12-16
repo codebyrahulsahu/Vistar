@@ -198,7 +198,7 @@ export function playerScreen(p: Params): Screen {
     favB.firstChild!.parentNode!.replaceChild(icon(fav ? 'star' : 'starO', 24), favB.firstChild!)
     star.style.display = fav ? '' : 'none'
     const hh = engine.levelHeight
-    qualB.lastChild!.textContent = 'Quality: ' + (engine.autoLevel || !hh ? 'Auto' : hh + 'p')
+    qualB.lastChild!.textContent = 'Quality: ' + (engine.autoLevel ? (hh ? `Auto (${hh}p)` : 'Auto') : hh ? `${hh}p` : 'Manual')
     aspB.lastChild!.textContent = ASPECTS[aspect][1]
     ;(guideB as HTMLElement).style.display = ch.url ? 'none' : ''
     qualB.style.display = audB.style.display = ch.url ? 'none' : ''
@@ -234,10 +234,19 @@ export function playerScreen(p: Params): Screen {
   function closePanel() { panelOpen = false; panel.classList.add('hide'); if (hudOn()) { setFocus(qualB); bump() } }
   function openQuality() {
     const lv = engine.levels()
-    if (!lv.length) { setMeta('No quality options on this channel'); reveal(false); return }
+    if (lv.length < 2) {
+      openPanel('Video quality', [{ label: engine.levelHeight ? `${engine.levelHeight}p` : 'Default quality',
+        sub: 'This stream has no alternate quality available.', checked: true }], closePanel)
+      return
+    }
     const auto = engine.autoLevel
-    const items = [{ label: 'Auto', sub: 'Adapts to your connection', checked: auto }].concat(lv.map((l) => ({ label: l.height ? l.height + 'p' : (l.bitrate / 1e6).toFixed(1) + ' Mbps', sub: l.height ? (l.bitrate / 1e6).toFixed(1) + ' Mbps' : '', checked: !auto && engine.hls!.currentLevel === l.index })))
-    openPanel('Quality', items, (i) => { engine.setLevel(i === 0 ? -1 : lv[i - 1].index); closePanel(); labels() })
+    const selected = engine.fixedLevel
+    const items = [{ label: 'Auto (recommended)', sub: engine.levelHeight ? `Adapts to your connection · currently ${engine.levelHeight}p` : 'Adapts to your connection', checked: auto }]
+      .concat(lv.map(l => {
+        const bitrate = l.bitrate ? `${(l.bitrate / 1e6).toFixed(1)} Mbps` : ''
+        return { label: l.height ? `${l.height}p` : bitrate || 'Alternate quality', sub: l.height ? bitrate : '', checked: !auto && selected === l.index }
+      }))
+    openPanel('Video quality', items, (i) => { engine.setLevel(i === 0 ? -1 : lv[i - 1].index); closePanel(); labels() })
   }
   function openAudio() {
     const au = engine.audios()

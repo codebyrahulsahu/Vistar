@@ -14,23 +14,26 @@ app.whenReady().then(() => {
   win.webContents.on('will-navigate', event => event.preventDefault())
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
-  let youtube = null, youtubeOnHome = false
+  let youtube = null, youtubeOnHome = false, youtubeFullscreen = false
   const layoutYouTube = () => {
     if (!youtube) return
     const [width, height] = win.getContentSize()
-    const x = youtubeOnHome ? 0 : 260
-    const y = youtubeOnHome ? Math.ceil(width * 100 / 1920) : 0
+    const x = youtubeFullscreen || youtubeOnHome ? 0 : 260
+    const y = !youtubeFullscreen && youtubeOnHome ? Math.ceil(width * 100 / 1920) : 0
     youtube.setBounds({ x, y, width: Math.max(0, width - x), height: Math.max(0, height - y) })
   }
   const closeYouTube = () => {
     if (!youtube) return
     const view = youtube
     youtube = null
+    if (youtubeFullscreen) { youtubeFullscreen = false; win.setFullScreen(false) }
     win.contentView.removeChildView(view)
     view.webContents.close()
   }
   win.setMinimumSize(700, 450)
   win.on('resize', layoutYouTube)
+  win.on('enter-full-screen', layoutYouTube)
+  win.on('leave-full-screen', layoutYouTube)
   win.on('close', closeYouTube)
   const assertLocal = event => {
     if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame || event.senderFrame.url !== trustedURL) throw new Error('Untrusted desktop caller')
@@ -49,8 +52,22 @@ app.whenReady().then(() => {
       catch { return false }
     }
     contents.setWindowOpenHandler(() => ({ action: 'deny' }))
-    contents.session.setPermissionCheckHandler(() => false)
-    contents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
+    const canFullscreen = (source, permission, origin) => source === contents && permission === 'fullscreen' && allowed(origin)
+    contents.session.setPermissionCheckHandler(canFullscreen)
+    contents.session.setPermissionRequestHandler((source, permission, callback, details) =>
+      callback(canFullscreen(source, permission, details.requestingUrl)))
+    contents.on('enter-html-full-screen', () => {
+      if (view !== youtube) return
+      youtubeFullscreen = true
+      if (!win.isFullScreen()) win.setFullScreen(true)
+      layoutYouTube()
+    })
+    contents.on('leave-html-full-screen', () => {
+      if (view !== youtube) return
+      youtubeFullscreen = false
+      if (win.isFullScreen()) win.setFullScreen(false)
+      layoutYouTube()
+    })
     const denyDownload = event => event.preventDefault()
     const session = contents.session
     session.on('will-download', denyDownload)

@@ -332,7 +332,7 @@ export class Engine {
   /** -1 = Auto. */
   get fixedLevel(): number {
     if (this.shaka) { if (this.shaka.getConfiguration().abr.enabled) return -1; const t = this.shaka.getVariantTracks().filter((x) => x.active)[0]; return t ? t.id : -1 }
-    return this.hls ? this.hls.currentLevel === this.hls.loadLevel && !(this.hls as any).autoLevelEnabled ? this.hls.currentLevel : -1 : -1
+    return this.hls && !this.hls.autoLevelEnabled ? this.hls.manualLevel : -1
   }
   setLevel(i: number) {
     if (this.shaka) {
