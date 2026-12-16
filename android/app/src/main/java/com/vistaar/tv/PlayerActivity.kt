@@ -624,7 +624,7 @@ class PlayerActivity : Activity() {
                         applied = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
                         initial = if (volume) applied.toFloat() / maximum else window.attributes.screenBrightness.takeIf { it >= 0f }
                             ?: (android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, 128) / 255f)
-                        symbol.setImageResource(if (volume) R.drawable.ic_audio else android.R.drawable.ic_menu_day)
+                        symbol.setImageResource(if (volume) R.drawable.ic_audio else R.drawable.ic_brightness)
                         swipeIndicator.contentDescription = if (volume) "Volume" else "Brightness"
                         ui.removeCallbacks(dismissSwipe)
                     }
@@ -683,7 +683,7 @@ class PlayerActivity : Activity() {
                         addView(retryBtn, LinearLayout.LayoutParams(0, dp(48), 1f))
                         addView(button("Back to channels", false) { finish() }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(12) })
                     }, LinearLayout.LayoutParams(dp(332), -2).apply { topMargin = dp(16) })
-                }, android.widget.ScrollView.LayoutParams(-1, -2))
+                }, FrameLayout.LayoutParams(-1, -2))
             }, FrameLayout.LayoutParams(-1, -1))
             addView(button("‹", false) { finish() }.apply { textSize = 26f; contentDescription = "Back to channels" },
                 FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.START).apply { setMargins(dp(8), dp(8), 0, 0) })

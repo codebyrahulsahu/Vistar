@@ -118,7 +118,7 @@ class LoginActivity : Activity() {
                         addView(mobileBrand().apply { setPadding(0, 0, 0, 0) }, LinearLayout.LayoutParams(-1, mobileDp(46)))
                         addView(left, LinearLayout.LayoutParams(-1, -2).apply { topMargin = mobileDp(26) })
                         addView(card, LinearLayout.LayoutParams(-1, -2).apply { topMargin = mobileDp(22) })
-                    }, android.widget.ScrollView.LayoutParams(-1, -2))
+                    }, FrameLayout.LayoutParams(-1, -2))
                 }, FrameLayout.LayoutParams(-1, -1))
             } else {
             addView(LinearLayout(context).apply {

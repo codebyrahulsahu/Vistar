@@ -21,7 +21,7 @@ jobs:
         run: |
           set -o pipefail
           if ! bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug 2>&1 | tee "$RUNNER_TEMP/gradle.log"; then
-            grep -E '^e: |^error:|^> |^Caused by:' "$RUNNER_TEMP/gradle.log" | tail -25 | while IFS= read -r line; do
+            grep -E '^e: |^error:|^Caused by:|^FAILURE:|^Execution failed' "$RUNNER_TEMP/gradle.log" | tail -25 | while IFS= read -r line; do
               printf '::error::%s\n' "$line"
             done
             exit 1
