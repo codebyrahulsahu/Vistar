@@ -336,3 +336,7 @@ body.desktop .desktop-home-scalable .hcol > div:last-child{width:100%!important}
 
 .live-record-dot{position:absolute;z-index:7;top:36px;left:50%;transform:translateX(-50%);background:#a71934;color:white;padding:7px 14px;border-radius:8px;font-size:18px;font-weight:700;pointer-events:none}
 .live-record-status{color:var(--text2);font-size:21px;max-width:1200px;overflow-wrap:anywhere}
+
+.desk-player-tools{position:absolute;top:36px;right:36px;z-index:6;display:flex;gap:12px}
+.desk-player-tools .btn{position:static;margin:0;background:rgba(7,8,10,.8);color:#fff}
+body.desktop .player .panel{top:105px}

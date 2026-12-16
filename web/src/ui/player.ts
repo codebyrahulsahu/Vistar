@@ -113,7 +113,7 @@ export function playerScreen(p: Params): Screen {
     if (recordButton) recordButton.lastChild!.textContent = active ? 'Stop recording' : 'Record video'
   })
   const recorderRow = recordButton ? h('div', { class: 'ctl live-record-row' }, recordButton, recordStatus) : null
-  const controls = h('div', { class: 'ctl' }, favB, qualB, audB, aspB, guideB)
+  const controls = h('div', { class: 'ctl' }, favB, Platform.isWindows ? null : qualB, audB, aspB, guideB)
   const seekNotice = h('span', { class: 'seek-notice', role: 'status' })
   const liveOffset = h('span', { class: 'seek-notice' })
   const edge = () => video.seekable.length ? video.seekable.end(video.seekable.length - 1) : null
@@ -172,7 +172,7 @@ export function playerScreen(p: Params): Screen {
   const retryB = h('div', { class: 'btn', f: true, onclick: () => { hideError(); retries = 0; replay ? tuneReplay(replay) : tune(index) } }, 'Try again')
   const errCard = h('div', { class: 'errcard hide' }, h('div', { class: 'wi' }, icon('warning', 56)), errTitle, errMsg,
     h('div', { class: 'bs' }, retryB, reportB, h('div', { class: 'btn', f: true, onclick: () => leave() }, 'Back to channels')))
-  const loading = h('div', { style: { position: 'absolute', right: '96px', top: '70px', fontSize: '22px', color: 'var(--text2)' } })
+  const loading = h('div', { style: { position: 'absolute', right: '96px', top: Platform.isWindows ? '112px' : '70px', fontSize: '22px', color: 'var(--text2)' } })
 
   // Always-visible back affordance for a mouse user: the HUD's own "Back to channels" button only shows while the
   // HUD is revealed (mousemove/click, or a remote key), so without this a desktop viewer who lets the mouse sit
@@ -188,6 +188,15 @@ export function playerScreen(p: Params): Screen {
       action.catch(() => {})
     },
   }, 'Full screen') : null
+  const desktopQuality = Platform.isWindows ? h('button', {
+    class: 'btn small', type: 'button', f: true, 'aria-label': 'Video quality',
+    onclick: () => {
+      if (errorShown) return
+      if (panelOpen && panelTitle.textContent === 'Video quality') closePanel()
+      else { reveal(true); openQuality() }
+    },
+  }, icon('quality', 24), 'Quality') : null
+  const desktopPlayerTools = Platform.isWindows ? h('div', { class: 'desk-player-tools' }, desktopQuality, fullscreen) : null
   function playerShortcuts(event: KeyboardEvent) {
     if (panelOpen || errorShown || event.repeat || event.ctrlKey || event.altKey || event.metaKey || (event.target as HTMLElement)?.closest('input, textarea, button, [contenteditable]')) return
     if (event.code === 'Space') { event.preventDefault(); event.stopImmediatePropagation(); if (video.paused) video.play().catch(() => {}); else video.pause() }
@@ -197,7 +206,7 @@ export function playerScreen(p: Params): Screen {
     if (fullscreen) fullscreen.textContent = !!document.fullscreenElement ? 'Exit full screen' : 'Full screen'
   }
 
-  const el = h('div', { class: 'screen player' }, video, hud, loading, panel, errCard, deskBack, fullscreen, recordDot)
+  const el = h('div', { class: 'screen player' }, video, hud, loading, panel, errCard, deskBack, desktopPlayerTools, recordDot)
 
   const MAX_RETRIES = 4
   let playbackStarted = false, stableSince = 0
@@ -255,10 +264,12 @@ export function playerScreen(p: Params): Screen {
     favB.firstChild!.parentNode!.replaceChild(icon(fav ? 'star' : 'starO', 24), favB.firstChild!)
     star.style.display = fav ? '' : 'none'
     const hh = engine.levelHeight
-    qualB.lastChild!.textContent = 'Quality: ' + (engine.autoLevel ? (hh ? `Auto (${hh}p)` : 'Auto') : hh ? `${hh}p` : 'Manual')
+    const qualityLabel = 'Quality: ' + (engine.autoLevel ? (hh ? `Auto (${hh}p)` : 'Auto') : hh ? `${hh}p` : 'Manual')
+    qualB.lastChild!.textContent = qualityLabel
+    if (desktopQuality) desktopQuality.lastChild!.textContent = qualityLabel
     aspB.lastChild!.textContent = ASPECTS[aspect][1]
     ;(guideB as HTMLElement).style.display = ch.url ? 'none' : ''
-    qualB.style.display = audB.style.display = ch.url ? 'none' : ''
+    audB.style.display = ch.url ? 'none' : ''
   }
   function showLoading() {
     recording?.newStream()
@@ -279,7 +290,7 @@ export function playerScreen(p: Params): Screen {
     setMeta([langName(ch.lang), ch.hd ? 'HD' : '', program ? 'Until ' + fmtTime(program.end) : '', upcoming ? 'Next: ' + upcoming.title : ''].filter(Boolean).join('  ·  '))
     tStart.textContent = program ? fmtTime(program.start) : ''; tEnd.textContent = program ? fmtTime(program.end) : ''
     timeRow.style.visibility = program ? '' : 'hidden'; progress(); labels(); reveal(false)
-    if (focusControls) setFocus(ch.url ? favB : qualB)
+    if (focusControls) setFocus(desktopQuality || qualB)
   }
 
   // ---- panel (quality / audio)
@@ -290,12 +301,12 @@ export function playerScreen(p: Params): Screen {
     const sel = Math.max(0, items.findIndex((x) => x.checked))
     setFocus(panelList.children[sel] as HTMLElement)
   }
-  function closePanel() { panelOpen = false; panel.classList.add('hide'); if (hudOn()) { setFocus(qualB); bump() } }
+  function closePanel() { panelOpen = false; panel.classList.add('hide'); if (hudOn()) { setFocus(desktopQuality || qualB); bump() } }
   function openQuality() {
     const lv = engine.levels()
     if (lv.length < 2) {
       openPanel('Video quality', [{ label: engine.levelHeight ? `${engine.levelHeight}p` : 'Default quality',
-        sub: 'This stream has no alternate quality available.', checked: true }], closePanel)
+        sub: video.readyState < HTMLMediaElement.HAVE_METADATA ? 'Wait for the channel to load, then check again.' : 'This channel only provides one quality.', checked: true }], closePanel)
       return
     }
     const auto = engine.autoLevel

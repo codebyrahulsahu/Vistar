@@ -35,6 +35,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view v0.5.0-windows.15 *> $null
+          gh release view v0.5.0-windows.16 *> $null
           if ($LASTEXITCODE -eq 0) { exit 0 }
-          gh release create v0.5.0-windows.15 artifacts/Vistaar-Setup-Windows-x64.exe --target ${{ github.sha }} --title "Vistaar for Windows 10 (64-bit)" --notes "Replaces desktop screen recording with a live TV video recording toggle. The setup EXE is unsigned. Offline show downloads are not available." --latest=false
+          gh release create v0.5.0-windows.16 artifacts/Vistaar-Setup-Windows-x64.exe --target ${{ github.sha }} --title "Vistaar for Windows 10 (64-bit)" --notes "Makes quality controls visible on Free TV and all live channels. The setup EXE is unsigned. Offline show downloads are not available." --latest=false
