@@ -25,7 +25,12 @@
     }
   },
   "devDependencies": {
+    "@capacitor/cli": "^7.6.11",
     "electron": "42.11.18",
     "electron-builder": "26.18.0"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.6.11",
+    "@capacitor/core": "^7.6.11"
   }
 }
