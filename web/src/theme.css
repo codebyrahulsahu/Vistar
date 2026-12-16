@@ -248,3 +248,14 @@ body.sidebar-on.desktop .screen{left:var(--sidebar-pad,0px)}
 .sb-pin{font-size:14px;color:var(--text2)}
 .sb-pin-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sb-settings{margin:12px 8px 0;flex:none}
+
+/* Windows browsing: a persistent rail and a standard, typeable search field. */
+body.desktop .sidebar{background:#131925;border-right:1px solid #293246}
+body.desktop .sb-item:hover,body.desktop .sb-settings:hover,body.desktop .sb-item.on{background:#25334b;color:#fff}
+body.desktop .sb-downloads{background:transparent;border:0;text-align:left;font-family:inherit}
+.desktop-search-launch,.desktop-search-input{border:1px solid #344361;border-radius:16px;background:#172238;color:var(--text);font:inherit;font-size:28px}
+.desktop-search-launch{display:flex;align-items:center;gap:16px;height:64px;padding:0 24px;width:480px;text-align:left}
+.desktop-search-launch:hover,.desktop-search-launch.focus,.desktop-search-input:focus{outline:2px solid var(--accent);outline-offset:3px}
+.desktop-search-content{padding:150px 96px 70px}
+.desktop-search-input{width:min(100%,850px);height:72px;padding:0 24px;margin-bottom:12px}
+.desktop-search-content .gridin{max-width:100%}

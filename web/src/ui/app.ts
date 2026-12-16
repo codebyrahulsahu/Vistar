@@ -42,6 +42,9 @@ function buildSidebar(): HTMLElement {
   const el = h('div', { class: 'sidebar' },
     h('div', { class: 'sb-brand' }, brandMark(32), 'Vistaar'),
     navBox, pinLabel, pinBox,
+    h('button', { class: 'sb-settings sb-downloads', type: 'button', onclick: () => menu(
+      h('div', null, h('h3', null, 'Downloads'), h('p', null, 'Offline downloads are not available. This app plays live TV and provider-supported catch-up online.')),
+      [{ label: 'Close', act: () => {} }]) }, 'Downloads'),
     h('div', { class: 'sb-settings', f: true, onclick: () => App.go('settings') }, icon('settings', 22), 'Settings'))
   ;(el as any)._navBox = navBox; (el as any)._pinLabel = pinLabel; (el as any)._pinBox = pinBox
   return el
@@ -155,6 +158,7 @@ export function makeHeader(active: Name): Header {
   const el = h('div', { class: 'header' },
     h('div', { class: 'brand' }, brandMark(40), 'Vistaar'),
     nav,
+    Platform.isWindows && active !== 'search' && h('button', { class: 'desktop-search-launch', type: 'button', f: true, onclick: () => App.go('search') }, icon('search', 26), 'Search channels'),
     h('div', { class: 'hright' }, status, clock, refresh, h('div', { class: 'circle', f: true, onclick: () => App.go('settings') }, icon('settings', 24))))
   return { el, update, firstFocus: nav.children[1] as HTMLElement }
 }
