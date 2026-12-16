@@ -1,5 +1,5 @@
-const { app, BrowserWindow, ipcMain, WebContentsView, desktopCapturer, dialog, screen } = require('electron')
-const { open, rename, unlink } = require('node:fs/promises')
+const { app, BrowserWindow, ipcMain, WebContentsView, screen } = require('electron')
+const { mkdir, open, rename, unlink } = require('node:fs/promises')
 const { randomUUID } = require('node:crypto')
 const { join } = require('node:path')
 const { pathToFileURL } = require('node:url')
@@ -40,72 +40,42 @@ app.whenReady().then(() => {
   const assertLocal = event => {
     if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame || event.senderFrame.url !== trustedURL) throw new Error('Untrusted desktop caller')
   }
-  const recorderPath = join(__dirname, 'recorder.html')
-  const recorderURL = pathToFileURL(recorderPath).href
-  let recorderWindow = null, recording = null, choosingRecordingPath = false
+  let recording = null, openingRecording = false
   async function endRecording(keep) {
     const current = recording
-    if (!current) return false
+    if (!current) return null
     recording = null
     try {
       await current.file.close()
-      if (keep) { await rename(current.temp, current.destination); return true }
+      if (keep) { await rename(current.temp, current.destination); return current.name }
     } finally { await unlink(current.temp).catch(() => {}) }
-    return false
+    return null
   }
-  win.on('close', () => recorderWindow?.close())
-  ipcMain.handle('open-region-recorder', event => {
+  win.on('closed', () => endRecording(false).catch(() => {}))
+  ipcMain.handle('begin-live-recording', async event => {
     assertLocal(event)
-    if (recorderWindow) { recorderWindow.show(); recorderWindow.focus(); return }
-    const panel = new BrowserWindow({ width: 920, height: 720, autoHideMenuBar: true,
-      webPreferences: { partition: 'vistaar-region-recorder', preload: join(__dirname, 'recorder-preload.cjs'),
-        sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } })
-    recorderWindow = panel
-    panel.setContentProtection(true)
-    const wc = panel.webContents
-    wc.setWindowOpenHandler(() => ({ action: 'deny' }))
-    wc.on('will-navigate', event => event.preventDefault())
-    wc.session.setDisplayMediaRequestHandler(async (request, callback) => {
-      if (recorderWindow !== panel || request.frame !== wc.mainFrame || request.frame.url !== recorderURL || !request.userGesture) { callback({}); return }
-      try {
-        const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } })
-        const primary = sources.find(source => source.display_id === String(screen.getPrimaryDisplay().id)) || (sources.length === 1 ? sources[0] : null)
-        callback(primary && recorderWindow === panel ? { video: primary, ...(request.audioRequested ? { audio: 'loopback' } : {}) } : {})
-      } catch { callback({}) }
-    })
-    const recorderSession = wc.session
-    panel.on('closed', () => { recorderWindow = null; recorderSession.setDisplayMediaRequestHandler(null); endRecording(false).catch(() => {}) })
-    return panel.loadFile(recorderPath)
-  })
-  const assertRecorder = event => {
-    const panel = recorderWindow
-    if (!panel || event.sender !== panel.webContents || event.senderFrame !== panel.webContents.mainFrame || event.senderFrame.url !== recorderURL) throw new Error('Untrusted recorder caller')
-    return panel
-  }
-  ipcMain.handle('begin-region-recording', async event => {
-    const panel = assertRecorder(event)
-    if (recording || choosingRecordingPath) throw new Error('A recording is already open')
-    choosingRecordingPath = true
+    if (recording || openingRecording) throw new Error('A recording is already open')
+    openingRecording = true
     try {
-      const result = await dialog.showSaveDialog(panel, { defaultPath: 'Vistaar-recording.webm', filters: [{ name: 'WebM video', extensions: ['webm'] }] })
-      if (result.canceled || !result.filePath || recorderWindow !== panel) return false
-      const temp = `${result.filePath}.${randomUUID()}.partial`
+      const folder = join(app.getPath('videos'), 'Vistaar Recordings')
+      await mkdir(folder, { recursive: true })
+      const name = `Vistaar-${new Date().toISOString().replace(/[:.]/g, '-')}-${randomUUID().slice(0, 8)}.webm`
+      const destination = join(folder, name), temp = `${destination}.partial`
       const file = await open(temp, 'wx')
-      if (recorderWindow !== panel) { await file.close(); await unlink(temp); return false }
-      recording = { file, temp, destination: result.filePath, busy: false }
-      return true
-    } finally { choosingRecordingPath = false }
+      if (win.isDestroyed()) { await file.close(); await unlink(temp); throw new Error('Window closed') }
+      recording = { file, name, temp, destination, busy: false }
+    } finally { openingRecording = false }
   })
-  ipcMain.handle('append-region-recording', async (event, data) => {
-    assertRecorder(event)
+  ipcMain.handle('append-live-recording', async (event, data) => {
+    assertLocal(event)
     const current = recording
     if (!current || current.busy || !(data instanceof ArrayBuffer) || !data.byteLength || data.byteLength > 16_000_000) throw new Error('Invalid recording chunk')
     current.busy = true
     try { await current.file.writeFile(Buffer.from(data)) }
     finally { current.busy = false }
   })
-  ipcMain.handle('end-region-recording', (event, keep) => {
-    assertRecorder(event)
+  ipcMain.handle('end-live-recording', (event, keep) => {
+    assertLocal(event)
     if (recording?.busy) throw new Error('Recording still writing')
     return endRecording(keep === true)
   })

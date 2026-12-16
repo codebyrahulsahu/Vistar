@@ -4,4 +4,10 @@ contextBridge.exposeInMainWorld('vistaarRelay', {
   postBytes: payload => ipcRenderer.invoke('relay:postBytes', payload),
 })
 
-contextBridge.exposeInMainWorld('vistaarDesktop', { resizeHome: action => ipcRenderer.invoke('resize-home-window', action), openRecorder: () => ipcRenderer.invoke('open-region-recorder'), minimize: () => ipcRenderer.invoke('minimize-window'), openYouTube: home => ipcRenderer.invoke('open-youtube', home === true), closeYouTube: () => ipcRenderer.invoke('close-youtube') })
+contextBridge.exposeInMainWorld('vistaarDesktop', { resizeHome: action => ipcRenderer.invoke('resize-home-window', action), minimize: () => ipcRenderer.invoke('minimize-window'), openYouTube: home => ipcRenderer.invoke('open-youtube', home === true), closeYouTube: () => ipcRenderer.invoke('close-youtube') })
+
+contextBridge.exposeInMainWorld('vistaarLiveRecording', {
+  begin: () => ipcRenderer.invoke('begin-live-recording'),
+  append: data => ipcRenderer.invoke('append-live-recording', data),
+  end: keep => ipcRenderer.invoke('end-live-recording', keep),
+})

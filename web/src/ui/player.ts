@@ -1,3 +1,4 @@
+import { liveRecording } from '../live-recording'
 import { forwardTarget, rewindTarget } from '../rewind'
 import { Catalog } from '../catalog'
 import { clear, h, icon } from '../dom'
@@ -102,6 +103,16 @@ export function playerScreen(p: Params): Screen {
     // from Guide can recreate the player with a channel or catch-up programme the viewer already left.
     App.go('guide', { id: c.id, from: { name: 'player', params: { ...p, id: c.id, replay: replay || undefined } } })
   })
+  const recordStatus = h('span', { class: 'live-record-status', role: 'status' })
+  const recordDot = h('span', { class: 'live-record-dot hide' }, '● REC')
+  const recordFiles = (window as any).vistaarLiveRecording
+  const recordButton = recordFiles ? ctl('play', 'Record video', () => { if (!replay) recording?.toggle() }) : null
+  const recording = recordFiles && liveRecording(video, recordFiles, (message, active) => {
+    recordStatus.textContent = message
+    recordDot.classList.toggle('hide', !active)
+    if (recordButton) recordButton.lastChild!.textContent = active ? 'Stop recording' : 'Record video'
+  })
+  const recorderRow = recordButton ? h('div', { class: 'ctl live-record-row' }, recordButton, recordStatus) : null
   const controls = h('div', { class: 'ctl' }, favB, qualB, audB, aspB, guideB)
   const seekNotice = h('span', { class: 'seek-notice', role: 'status' })
   const liveOffset = h('span', { class: 'seek-notice' })
@@ -139,7 +150,7 @@ export function playerScreen(p: Params): Screen {
     h('div', { class: 'btn small close', f: true, onclick: backToChannels }, icon('left', 22), 'Back to channels'),
     h('div', { class: 'info' },
       h('div', { class: 'ch' }, logoSlot, h('div', null, chName, chNum), star),
-      ptitle, h('div', { class: 'pmeta' }, live, pmeta), timeRow, seekControls, controls,
+      ptitle, h('div', { class: 'pmeta' }, live, pmeta), timeRow, seekControls, controls, recorderRow,
       h('div', { class: 'tip' }, '▲ ▼ show the guide, then change channel   ·   OK controls   ·   Back to leave')))
 
   // ---- panel + error
@@ -186,7 +197,7 @@ export function playerScreen(p: Params): Screen {
     if (fullscreen) fullscreen.textContent = !!document.fullscreenElement ? 'Exit full screen' : 'Full screen'
   }
 
-  const el = h('div', { class: 'screen player' }, video, hud, loading, panel, errCard, deskBack, fullscreen)
+  const el = h('div', { class: 'screen player' }, video, hud, loading, panel, errCard, deskBack, fullscreen, recordDot)
 
   const MAX_RETRIES = 4
   let playbackStarted = false, stableSince = 0
@@ -250,6 +261,8 @@ export function playerScreen(p: Params): Screen {
     qualB.style.display = audB.style.display = ch.url ? 'none' : ''
   }
   function showLoading() {
+    recording?.newStream()
+    if (recorderRow) recorderRow.classList.toggle('hide', !!replay)
     clearTimeout(retryTimer); retryTimer = 0
     clearTimeout(bufferingTimer); playbackStarted = false; stableSince = 0
     engine.stop()
@@ -374,6 +387,7 @@ export function playerScreen(p: Params): Screen {
       if (Platform.isWindows) { el.onmousemove = () => reveal(false); el.onclick = () => { if (!hudOn()) showInfo(true) } }
     },
     unmount() {
+      recording?.stop()
       window.removeEventListener('online', resumeOnline)
       document.removeEventListener('keydown', playerShortcuts, true)
       clearTimeout(retryTimer); clearTimeout(bufferingTimer)

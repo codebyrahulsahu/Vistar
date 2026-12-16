@@ -36,11 +36,6 @@ const SIDEBAR_SCREENS = new Set<Name>(['home', 'jiotv', 'freetv', 'hd', 'favs', 
 const topBrowse = (name: Name) => name === 'home' || name === 'freetv' || name === 'hd'
 const SIDEBAR_ICON: { [n: string]: string } = { home: 'home', jiotv: 'tv', freetv: 'tv', hd: 'tv', guide: 'guide', favs: 'star' }
 
-function recorderButton(className: string): HTMLElement | null {
-  const desktop = (window as any).vistaarDesktop
-  return desktop?.openRecorder ? h('button', { class: className, type: 'button', f: true, title: 'Region Recorder', onclick: () => desktop.openRecorder().catch(() => menu(h('h3', null, 'Could not open the screen recorder'), [{ label: 'Close', act: () => {} }])) }, 'Record') : null
-}
-
 function youtubeButton(className: string, home = false): HTMLElement | null {
   const desktop = (window as any).vistaarDesktop
   if (!desktop) return null
@@ -69,7 +64,6 @@ function buildSidebar(): HTMLElement {
     h('div', { class: 'sb-brand' }, brandMark(32), 'Vistaar'),
     navBox, pinLabel, pinBox,
     youtubeButton('sb-settings sb-downloads'),
-    recorderButton('sb-settings sb-downloads'),
     h('button', { class: 'sb-settings sb-downloads', type: 'button', onclick: () => menu(
       h('div', null, h('h3', null, 'Downloads'), h('p', null, 'Offline downloads are not available. This app plays live TV and provider-supported catch-up online.')),
       [{ label: 'Close', act: () => {} }]) }, 'Downloads'),
@@ -195,7 +189,7 @@ export function makeHeader(active: Name): Header {
     h('div', { class: 'brand' }, brandMark(40), 'Vistaar'),
     nav,
     Platform.isWindows && !topBrowse(active) && active !== 'search' && h('button', { class: 'desktop-search-launch', type: 'button', f: true, onclick: () => App.go('search') }, icon('search', 26), 'Search channels'),
-    h('div', { class: 'hright' }, Platform.isWindows && topBrowse(active) && youtubeButton('home-youtube', true), Platform.isWindows && topBrowse(active) && recorderButton('home-youtube'), Platform.isWindows && topBrowse(active) && (window as any).vistaarDesktop?.minimize && h('button', { class: 'home-minimize', type: 'button', title: 'Minimize window', 'aria-label': 'Minimize window', f: true, onclick: () => (window as any).vistaarDesktop.minimize() }, '−'), status, clock, refresh, h('div', { class: 'circle', f: true, onclick: () => App.go('settings') }, icon('settings', 24))))
+    h('div', { class: 'hright' }, Platform.isWindows && topBrowse(active) && youtubeButton('home-youtube', true), Platform.isWindows && topBrowse(active) && (window as any).vistaarDesktop?.minimize && h('button', { class: 'home-minimize', type: 'button', title: 'Minimize window', 'aria-label': 'Minimize window', f: true, onclick: () => (window as any).vistaarDesktop.minimize() }, '−'), status, clock, refresh, h('div', { class: 'circle', f: true, onclick: () => App.go('settings') }, icon('settings', 24))))
   return { el, update, firstFocus: nav.children[1] as HTMLElement }
 }
 
