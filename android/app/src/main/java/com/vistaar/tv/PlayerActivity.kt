@@ -388,6 +388,7 @@ class PlayerActivity : Activity() {
         audioShortcut.alpha = if (player.volume == 0f) .55f else 1f
     }
 
+    @Suppress("DEPRECATION")
     private fun buildPhonePlayer(): View {
         videoStage = object : FrameLayout(this) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -437,6 +438,16 @@ class PlayerActivity : Activity() {
         }
         return LinearLayout(this).apply {
             phoneRoot = this; orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK)
+            setOnApplyWindowInsetsListener { _, insets ->
+                val top = if (portraitPlayer) 0 else insets.stableInsetTop
+                val bottom = if (portraitPlayer) 0 else insets.stableInsetBottom
+                val left = if (portraitPlayer) 0 else insets.stableInsetLeft
+                val right = if (portraitPlayer) 0 else insets.stableInsetRight
+                mobileHeader.layoutParams = (mobileHeader.layoutParams as FrameLayout.LayoutParams).apply { setMargins(dp(8) + left, dp(8) + top, dp(8) + right, 0) }
+                landscapeControls.layoutParams = (landscapeControls.layoutParams as FrameLayout.LayoutParams).apply { setMargins(dp(8) + left, 0, dp(8) + right, dp(8) + bottom) }
+                unlockControl.layoutParams = (unlockControl.layoutParams as FrameLayout.LayoutParams).apply { setMargins(dp(12) + left, 0, 0, dp(12) + bottom) }
+                insets
+            }
             addView(videoStage); addView(portraitControls); addView(portraitDetails, LinearLayout.LayoutParams(-1, 0, 1f))
         }
     }
@@ -449,7 +460,7 @@ class PlayerActivity : Activity() {
         portraitDetails.visibility = if (portrait) View.VISIBLE else View.GONE
         (touchControls.parent as? ViewGroup)?.removeView(touchControls)
         (if (portrait) portraitControls else landscapeControls).addView(touchControls, FrameLayout.LayoutParams(-1, -2))
-        arrangeControls(); showMobileControls(true); updateTouchControls()
+        arrangeControls(); showMobileControls(!errorShown, allowUnlock = !errorShown); phoneRoot.requestApplyInsets(); updateTouchControls()
     }
 
     private fun togglePhoneFullscreen() {
@@ -549,7 +560,10 @@ class PlayerActivity : Activity() {
 
     @Suppress("DEPRECATION")
     private fun applyFullscreen() {
-        window.decorView.systemUiVisibility = if (immersive) View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY else 0
+        val stableVideo = if (phone && !portraitPlayer && !errorShown && (Build.VERSION.SDK_INT < 26 || !isInPictureInPictureMode))
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION else 0
+        val hiddenBars = if (immersive) View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY else 0
+        window.decorView.systemUiVisibility = stableVideo or hiddenBars
     }
 
     private fun enterFloatingPlayer() {
@@ -835,7 +849,7 @@ class PlayerActivity : Activity() {
         ui.removeCallbacks(hide); hud.visibility = View.GONE; panel.visibility = View.GONE
     }
 
-    private fun hideError() { if (errorCard.visibility == View.VISIBLE) showMobileControls(true); errorCard.visibility = View.GONE }
+    private fun hideError() { val wasShown = errorCard.visibility == View.VISIBLE; errorCard.visibility = View.GONE; if (wasShown) showMobileControls(true) }
 
     // ---------------------------------------------------------------- info hud
 
@@ -914,7 +928,7 @@ class PlayerActivity : Activity() {
     private fun showQualityPopup(anchor: View) {
         qualityPopup?.let { if (it.isShowing) { it.dismiss(); return } }
         val tracks = videoTracks()
-        val override = player.trackSelectionParameters.overrides.values.firstOrNull { it.type == C.TRACK_TYPE_VIDEO }
+        val selectedOverride = player.trackSelectionParameters.overrides.values.firstOrNull { it.type == C.TRACK_TYPE_VIDEO }
         val blue = 0xFF4A90E2.toInt()
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(6), dp(10), dp(6))
@@ -936,14 +950,14 @@ class PlayerActivity : Activity() {
                     setOnClickListener { select(); qualityPopup?.dismiss(); updateLabels() }
                 }, LinearLayout.LayoutParams(-1, dp(44)))
             }
-            row("Auto", "Recommended", override == null, true) {
+            row("Auto", "Recommended", selectedOverride == null, true) {
                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO).build()
             }
             tracks.forEach { t ->
                 val h = t.format.height
                 val label = if (h > 0) "${h}p" else if (t.format.bitrate > 0) "%.1f Mbps".format(t.format.bitrate / 1_000_000.0) else "Default quality"
                 val tag = when { h >= 2160 -> "Ultra HD"; h >= 1080 -> "Full HD"; h >= 720 -> "HD"; h >= 480 -> "SD"; h > 0 -> "Data Saver"; else -> "" }
-                row(label, tag, override?.let { it.mediaTrackGroup == t.group && t.index in it.trackIndices } == true, false) {
+                row(label, tag, selectedOverride?.let { it.mediaTrackGroup == t.group && t.index in it.trackIndices } == true, false) {
                     player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(t.group, t.index)).build()
                 }
             }
