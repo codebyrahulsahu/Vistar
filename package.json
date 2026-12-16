@@ -16,6 +16,8 @@
     },
     "files": [
       "windows/*.cjs",
+      "windows/recorder.html",
+      "windows/recorder.js",
       "web/dist/**/*",
       "LICENSE"
     ],

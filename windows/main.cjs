@@ -1,4 +1,5 @@
-const { app, BrowserWindow, ipcMain, WebContentsView } = require('electron')
+const { app, BrowserWindow, ipcMain, WebContentsView, desktopCapturer, dialog, screen } = require('electron')
+const { writeFile } = require('node:fs/promises')
 const { join } = require('node:path')
 const { pathToFileURL } = require('node:url')
 const relay = require('./relay.cjs')
@@ -38,6 +39,42 @@ app.whenReady().then(() => {
   const assertLocal = event => {
     if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame || event.senderFrame.url !== trustedURL) throw new Error('Untrusted desktop caller')
   }
+  const recorderPath = join(__dirname, 'recorder.html')
+  const recorderURL = pathToFileURL(recorderPath).href
+  let recorderWindow = null
+  win.on('close', () => recorderWindow?.close())
+  ipcMain.handle('open-region-recorder', event => {
+    assertLocal(event)
+    if (recorderWindow) { recorderWindow.show(); recorderWindow.focus(); return }
+    const panel = new BrowserWindow({ width: 920, height: 720, autoHideMenuBar: true,
+      webPreferences: { partition: 'vistaar-region-recorder', preload: join(__dirname, 'recorder-preload.cjs'),
+        sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } })
+    recorderWindow = panel
+    panel.setContentProtection(true)
+    const wc = panel.webContents
+    wc.setWindowOpenHandler(() => ({ action: 'deny' }))
+    wc.on('will-navigate', event => event.preventDefault())
+    wc.session.setDisplayMediaRequestHandler(async (request, callback) => {
+      if (recorderWindow !== panel || request.frame !== wc.mainFrame || request.frame.url !== recorderURL || !request.userGesture || request.audioRequested) { callback({}); return }
+      try {
+        const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } })
+        const primary = sources.find(source => source.display_id === String(screen.getPrimaryDisplay().id)) || (sources.length === 1 ? sources[0] : null)
+        callback(primary && recorderWindow === panel ? { video: primary } : {})
+      } catch { callback({}) }
+    })
+    const recorderSession = wc.session
+    panel.on('closed', () => { recorderWindow = null; recorderSession.setDisplayMediaRequestHandler(null) })
+    return panel.loadFile(recorderPath)
+  })
+  ipcMain.handle('save-region-recording', async (event, data) => {
+    const panel = recorderWindow
+    if (!panel || event.sender !== panel.webContents || event.senderFrame !== panel.webContents.mainFrame || event.senderFrame.url !== recorderURL) throw new Error('Untrusted recorder caller')
+    if (!(data instanceof ArrayBuffer) || !data.byteLength || data.byteLength > 65_000_000) throw new Error('Invalid recording size')
+    const result = await dialog.showSaveDialog(panel, { defaultPath: 'Vistaar-recording.webm', filters: [{ name: 'WebM video', extensions: ['webm'] }] })
+    if (result.canceled || !result.filePath) return false
+    await writeFile(result.filePath, Buffer.from(data))
+    return true
+  })
   ipcMain.handle('minimize-window', event => { assertLocal(event); win.minimize() })
   ipcMain.handle('close-youtube', event => { assertLocal(event); closeYouTube() })
   ipcMain.handle('open-youtube', async (event, home) => {
