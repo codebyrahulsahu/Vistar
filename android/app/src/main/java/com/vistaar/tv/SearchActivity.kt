@@ -1,131 +1,215 @@
 package com.vistaar.tv
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.os.Bundle
+import android.text.Editable
+import android.text.InputFilter
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
-import android.widget.FrameLayout
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 
-/** Search with the design's on-screen keyboard (works with a plain remote, no system keyboard needed). */
+/** Search keeps the existing catalogue and history, using a native editable field. */
 class SearchActivity : Activity(), RemoteText {
-    override fun onRemoteText(s: String) { query = s.take(40); update() }
-    private lateinit var header: Header
-    private lateinit var queryText: TextView
-    private lateinit var hintText: TextView
-    private lateinit var caret: View
+    private lateinit var input: EditText
+    private lateinit var clearQuery: View
     private lateinit var results: RecyclerView
-    private lateinit var adapter: GridAdapter
-    private lateinit var heading: TextView
-    private lateinit var none: TextView
-    private lateinit var recentRow: LinearLayout
+    private lateinit var adapter: Results
     private var query = ""
+    private var openKeyboard = true
+    private fun dp(n: Int) = (n * resources.displayMetrics.density + .5f).toInt()
+    private fun label(value: String, size: Int, color: Int = N.TEXT) = TextView(this).apply {
+        text = value; textSize = size.toFloat(); setTextColor(color)
+    }
 
-    override fun onCreate(b: Bundle?) {
-        super.onCreate(b)
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
         Store.init(this)
         if (!Store.hasAccess) { startActivity(Intent(this, SplashActivity::class.java)); finish(); return }
-        header = Header(this, SearchActivity::class.java)
-
-        queryText = txt("", 36, N.TEXT, 500).apply { maxLines = 1 }
-        hintText = txt("Channels, shows, sports", 30, N.DIM)
-        caret = View(this).apply { background = rr(N.ACCENT, px(2)) }
-        val box = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL; setPadding(px(24), 0, px(24), 0); background = rr(N.SURFACE, px(20), 0x995AA9FF.toInt(), px(2))
-            addView(icon(R.drawable.ic_search, 30, N.MUTED), LinearLayout.LayoutParams(px(30), px(30)).apply { marginEnd = px(16) })
-            addView(queryText); addView(caret, LinearLayout.LayoutParams(px(3), px(40)).apply { marginStart = px(4) })
-            addView(hintText, LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(12) })
+        query = state?.getString("query").orEmpty()
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(N.BG) }
+        val brand = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), 0, dp(12), 0)
+            addView(BrandMark(context), LinearLayout.LayoutParams(dp(27), dp(27)))
+            addView(label("Vistaar", 20).apply { setPadding(dp(8), 0, 0, 0) }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(icon(R.drawable.ic_settings, 24, N.TEXT).apply {
+                val pad = dp(9); setPadding(pad, pad, pad, pad)
+                background = rr(N.SURFACE, dp(12)); contentDescription = "Settings"
+                setOnClickListener { navigate(SettingsActivity::class.java) }
+            }, LinearLayout.LayoutParams(dp(44), dp(44)))
         }
-        fun key(label: String?, ico: Int?, click: () -> Unit) = FrameLayout(this).apply {
-            focusSkin(px(14), N.SURFACE, 1.06f); setOnClickListener { click() }
-            if (ico != null) addView(icon(ico, 30, N.TEXT, "p"), FrameLayout.LayoutParams(px(30), px(30), Gravity.CENTER))
-            else addView(txt(label!!, if (label.length > 1) 22 else 28, N.TEXT, 500, tag = "p"), FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-        }
-        val keys = "abcdefghijklmnopqrstuvwxyz0123456789"
-        val keyboard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; noClip()
-            keys.chunked(6).forEachIndexed { r, row ->
+        root.addView(brand, LinearLayout.LayoutParams(-1, dp(58)))
+        val tabs = LinearLayout(this).apply {
+            setPadding(dp(3), dp(3), dp(3), dp(3)); background = rr(N.SURFACE2, dp(14), N.HAIR, dp(1))
+            for ((name, res, dest) in listOf(
+                Triple("Search", R.drawable.ic_search, SearchActivity::class.java),
+                Triple("Free TV", R.drawable.ic_channels, FreeTvActivity::class.java),
+                Triple("Favourites", R.drawable.ic_star, FavoritesActivity::class.java)
+            )) {
+                val selected = dest == SearchActivity::class.java
                 addView(LinearLayout(context).apply {
-                    noClip(); row.forEachIndexed { i, c -> addView(key(c.toString().uppercase(), null) { type(c.toString()) }, LinearLayout.LayoutParams(0, px(68), 1f).apply { if (i > 0) marginStart = px(12) }) }
-                }, LinearLayout.LayoutParams(-1, -2).apply { if (r > 0) topMargin = px(12) })
+                    gravity = Gravity.CENTER
+                    background = rr(if (selected) N.SEL else N.SURFACE2, dp(11))
+                    isSelected = selected; isFocusable = true; contentDescription = name
+                    addView(icon(res, 18, if (selected) N.TEXT else N.TEXT2), LinearLayout.LayoutParams(dp(17), dp(17)))
+                    addView(label(name, 13, if (selected) N.TEXT else N.TEXT2).apply { isSingleLine = true }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(6) })
+                    setOnClickListener { if (selected) showKeyboard() else navigate(dest) }
+                }, LinearLayout.LayoutParams(0, dp(44), 1f))
             }
-            addView(LinearLayout(context).apply {
-                noClip()
-                addView(key("Space", null) { type(" ") }, LinearLayout.LayoutParams(0, px(68), 2f))
-                addView(key(null, R.drawable.ic_backspace) { delete() }, LinearLayout.LayoutParams(0, px(68), 1f).apply { marginStart = px(12) })
-                addView(key("Clear", null) { query = ""; update() }, LinearLayout.LayoutParams(0, px(68), 1f).apply { marginStart = px(12) })
-            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(12) })
         }
-        recentRow = LinearLayout(this).apply { noClip() }
-        val left = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; noClip()
-            addView(box, LinearLayout.LayoutParams(-1, px(88)))
-            addView(keyboard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(24) })
-            addView(txt("RECENT", 18, N.MUTED, 500).apply { letterSpacing = 0.08f }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(28) })
-            addView(recentRow, LinearLayout.LayoutParams(-1, px(60)).apply { topMargin = px(12) })
+        root.addView(tabs, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), 0, dp(12), 0) })
+        input = EditText(this).apply {
+            setSingleLine(); setTextColor(N.TEXT); setHintTextColor(N.MUTED); textSize = 16f
+            hint = "Search channels, shows, sports…"; background = null
+            inputType = android.text.InputType.TYPE_CLASS_TEXT; imeOptions = EditorInfo.IME_ACTION_SEARCH
+            filters = arrayOf(InputFilter.LengthFilter(40)); setText(query); setSelection(length())
+            setPadding(0, 0, 0, 0)
+            setOnEditorActionListener { _, action, _ -> if (action == EditorInfo.IME_ACTION_SEARCH) { hideKeyboard(); true } else false }
         }
-        heading = txt("", 30, N.TEXT, 600)
-        none = txt("", 28, N.MUTED).apply { visibility = View.GONE }
-        adapter = GridAdapter(this, 320, 180, { open(it) }, { Catalog.toggleFav(it.id); adapter.notifyDataSetChanged() })
+        clearQuery = icon(R.drawable.ic_close, 18, N.MUTED).apply {
+            val pad = dp(12); setPadding(pad, pad, pad, pad); contentDescription = "Clear search text"
+            setOnClickListener { setQuery(""); showKeyboard() }
+        }
+        val box = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), 0, dp(3), 0)
+            background = rr(N.SURFACE, dp(14), N.HAIR, dp(1))
+            addView(icon(R.drawable.ic_search, 20, N.MUTED), LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(10) })
+            addView(input, LinearLayout.LayoutParams(0, -1, 1f))
+            addView(clearQuery, LinearLayout.LayoutParams(dp(44), -1))
+            setOnClickListener { showKeyboard() }
+        }
+        root.addView(box, LinearLayout.LayoutParams(-1, dp(54)).apply { setMargins(dp(12), dp(14), dp(12), dp(8)) })
+        adapter = Results()
+        val columns = if (resources.configuration.screenWidthDp >= 640) 3 else 2
         results = RecyclerView(this).apply {
-            layoutManager = GridLayoutManager(context, 3); this.adapter = this@SearchActivity.adapter; itemAnimator = null
-            noClip(); setPadding(0, px(8), 0, px(80))
+            layoutManager = GridLayoutManager(context, columns).apply {
+                spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() { override fun getSpanSize(position: Int) = if (position == 0) columns else 1 }
+            }
+            adapter = this@SearchActivity.adapter; itemAnimator = null; clipToPadding = false
+            setPadding(dp(8), 0, dp(8), dp(14))
         }
-        setContentView(FrameLayout(this).apply {
-            setBackgroundColor(N.BG); noClip()
-            addView(left, FrameLayout.LayoutParams(px(612), -1).apply { setMargins(px(96), px(160), 0, 0) })
-            addView(LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL; noClip()
-                addView(heading); addView(none, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(24) })
-                addView(results, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = px(16) })
-            }, FrameLayout.LayoutParams(-1, -1).apply { setMargins(px(780), px(160), px(88), px(40)) })
-            addView(header.view, header.layoutParams())
+        root.addView(results, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(root)
+        input.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                query = s?.toString().orEmpty(); update(); results.scrollToPosition(0)
+            }
+            override fun afterTextChanged(s: Editable?) = Unit
         })
-        caret.animate().alpha(0.15f).setDuration(520).withEndAction(object : Runnable {
-            override fun run() { caret.animate().alpha(if (caret.alpha < 0.5f) 1f else 0.15f).setDuration(520).withEndAction(this).start() }
-        }).start()
+        input.requestFocus()
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && openKeyboard && ::input.isInitialized) { openKeyboard = false; showKeyboard() }
+    }
     override fun onResume() {
         super.onResume()
-        if (!Store.hasAccess) return
-        Catalog.onChange = { header.update(); update() }
-        Catalog.start(false); update()
+        if (!::input.isInitialized) return
+        Catalog.onChange = { update() }; Catalog.start(false); update()
     }
+    override fun onPause() { super.onPause(); Catalog.onChange = null; if (::input.isInitialized) hideKeyboard() }
+    override fun onSaveInstanceState(out: Bundle) { out.putString("query", query); super.onSaveInstanceState(out) }
+    override fun onRemoteText(s: String) { if (::input.isInitialized) setQuery(s.take(40)) }
 
-    override fun onPause() { super.onPause(); Catalog.onChange = null }
-
-    private fun type(s: String) { if (query.length < 40) { query += s; update() } }
-    private fun delete() { if (query.isNotEmpty()) { query = query.dropLast(1); update() } }
-
-    private fun recentQueries() = Store.prefs.getString("queries", "")!!.split("|").filter { it.isNotBlank() }
-
+    private fun showKeyboard() {
+        input.requestFocus()
+        input.post { if (input.hasFocus() && hasWindowFocus()) (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(input, InputMethodManager.SHOW_IMPLICIT) }
+    }
+    private fun hideKeyboard() { (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(input.windowToken, 0) }
+    private fun navigate(to: Class<*>) { hideKeyboard(); goTo(to) }
+    private fun setQuery(value: String) { input.setText(value); input.setSelection(input.length()) }
+    private fun recentQueries() = Store.prefs.getString("queries", "").orEmpty().split("|").filter { it.isNotBlank() }
+    private fun setHistory(history: List<String>) { Store.prefs.edit().putString("queries", history.joinToString("|")).apply() }
     private fun open(ch: Channel) {
-        if (query.isNotBlank()) Store.prefs.edit().putString("queries", (listOf(query.trim()) + recentQueries().filter { it != query.trim() }).take(5).joinToString("|")).apply()
+        if (query.isNotBlank()) setHistory((listOf(query.trim()) + recentQueries().filter { it != query.trim() }).take(5))
+        hideKeyboard()
         startActivity(Intent(this, PlayerActivity::class.java).putExtra("id", ch.id))
     }
-
     private fun update() {
-        queryText.text = query; hintText.visibility = if (query.isEmpty()) View.VISIBLE else View.GONE
+        if (!::adapter.isInitialized) return
+        clearQuery.visibility = if (query.isEmpty()) View.INVISIBLE else View.VISIBLE
         val playable = Catalog.playableChannels()
-        val hits = if (query.isBlank()) Catalog.favourites().ifEmpty { Catalog.recents() }.ifEmpty { playable.take(9) }
-                   else (playable + Catalog.freeChannels()).filter { it.name.contains(query.trim(), ignoreCase = true) || Catalog.label(it).contains(query.trim(), ignoreCase = true) }
-        heading.text = if (query.isBlank()) "Suggested for tonight" else "Channels  ·  ${hits.size}"
-        none.visibility = if (query.isNotBlank() && hits.isEmpty()) View.VISIBLE else View.GONE
-        none.text = if (Catalog.scanning) "No match yet. Still checking which channels your plan includes." else "No matches for “${query.trim()}”. Try a channel name."
-        adapter.submit(hits)
-        recentRow.removeAllViews()
-        recentQueries().forEachIndexed { i, q ->
-            recentRow.addView(LinearLayout(this).apply {
-                gravity = Gravity.CENTER_VERTICAL; focusSkin(px(30), N.SURFACE, 1.05f); setPadding(px(20), 0, px(20), 0)
-                addView(icon(R.drawable.ic_history, 18, N.DIM, "m"), LinearLayout.LayoutParams(px(18), px(18)).apply { marginEnd = px(10) })
-                addView(txt(q, 20, N.TEXT2, 500, tag = "p")); setOnClickListener { query = q; update() }
-            }, LinearLayout.LayoutParams(-2, px(52)).apply { if (i > 0) marginStart = px(12) })
+        // Keep existing matching and suggestion order; the Trending heading is a display label only.
+        adapter.items = if (query.isBlank()) Catalog.favourites().ifEmpty { Catalog.recents() }.ifEmpty { playable.take(9) }
+            else (playable + Catalog.freeChannels()).filter { it.name.contains(query.trim(), ignoreCase = true) || Catalog.label(it).contains(query.trim(), ignoreCase = true) }
+        adapter.notifyDataSetChanged()
+    }
+
+    private inner class Results : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+        var items: List<Channel> = emptyList()
+        override fun getItemCount() = items.size + 1
+        override fun getItemViewType(position: Int) = if (position == 0) 0 else 1
+        override fun onCreateViewHolder(parent: ViewGroup, type: Int): RecyclerView.ViewHolder {
+            val layout = LinearLayout(this@SearchActivity).apply {
+                orientation = if (type == 0) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+                layoutParams = RecyclerView.LayoutParams(-1, -2).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) }
+            }
+            return object : RecyclerView.ViewHolder(layout) {}
         }
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            val row = holder.itemView as LinearLayout
+            row.removeAllViews()
+            if (position == 0) { bindHeader(row); return }
+            val c = items[position - 1]
+            row.gravity = Gravity.CENTER_VERTICAL; row.minimumHeight = dp(64)
+            row.setPadding(dp(8), dp(9), dp(8), dp(9)); row.background = rr(N.SURFACE, dp(13), N.HAIR, dp(1))
+            row.addView(LogoBox(this@SearchActivity, dp(36), dp(7), N.SURFACE2).apply { bind(c) }, LinearLayout.LayoutParams(dp(36), dp(36)))
+            row.addView(LinearLayout(this@SearchActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(label(Catalog.label(c), 13).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+                addView(label(if (c.url.isNotEmpty()) Free.catName(c.lang) else GENRES[c.cat] ?: langName(c.lang), 11, N.MUTED).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(7); marginEnd = dp(3) })
+            row.addView(icon(R.drawable.ic_right, 14, N.MUTED), LinearLayout.LayoutParams(dp(13), dp(13)))
+            row.isFocusable = true; row.setOnClickListener { open(c) }; row.setOnLongClickListener { Catalog.toggleFav(c.id); update(); true }
+        }
+    }
+
+    private fun bindHeader(root: LinearLayout) {
+        val history = recentQueries()
+        root.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(icon(R.drawable.ic_history, 20, N.TEXT2), LinearLayout.LayoutParams(dp(20), dp(20)))
+            addView(label("Recent Searches", 16).apply { setTypeface(typeface, android.graphics.Typeface.BOLD) }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(7) })
+            addView(label("Clear All", 13, N.TEXT2).apply {
+                gravity = Gravity.CENTER; minHeight = dp(44); setPadding(dp(8), 0, dp(4), 0); isEnabled = history.isNotEmpty()
+                setOnClickListener { setHistory(emptyList()); update() }
+            }, LinearLayout.LayoutParams(-2, dp(44)))
+        })
+        if (history.isNotEmpty()) {
+            val columns = if (resources.configuration.screenWidthDp >= 420) 3 else 2
+            history.chunked(columns).forEach { terms ->
+                root.addView(LinearLayout(this).apply {
+                    for (term in terms) addView(LinearLayout(context).apply {
+                        gravity = Gravity.CENTER_VERTICAL; background = rr(N.SURFACE, dp(20), N.HAIR, dp(1)); setPadding(dp(8), 0, 0, 0)
+                        addView(icon(R.drawable.ic_search, 14, N.MUTED), LinearLayout.LayoutParams(dp(14), dp(14)))
+                        addView(label(term, 12).apply { isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(5) })
+                        addView(icon(R.drawable.ic_close, 16, N.MUTED).apply {
+                            val pad = dp(10); setPadding(pad, pad, pad, pad); contentDescription = "Remove $term from recent searches"
+                            setOnClickListener { setHistory(recentQueries().filter { it != term }); update() }
+                        }, LinearLayout.LayoutParams(dp(38), dp(42)))
+                        setOnClickListener { setQuery(term); showKeyboard() }
+                    }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(6) })
+                    repeat(columns - terms.size) { addView(View(context), LinearLayout.LayoutParams(0, dp(42), 1f)) }
+                }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+            }
+        }
+        root.addView(label(if (query.isBlank()) "Trending Searches" else "Channels  ·  ${adapter.items.size}", 16).apply {
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12); bottomMargin = dp(4) })
+        if (query.isNotBlank() && adapter.items.isEmpty()) root.addView(label(
+            if (Catalog.scanning) "No match yet. Still checking which channels your plan includes." else "No matches for “${query.trim()}”. Try a channel name.", 14, N.MUTED))
     }
 }

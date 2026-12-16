@@ -30,6 +30,12 @@ class SettingsActivity : Activity() {
     private var signOutState = ""
     private var signingOut = false
 
+    private val portrait get() = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
+    private fun dp(value: Int) = (value * resources.displayMetrics.density + .5f).toInt()
+    private fun measure(tv: Int, mobile: Int) = if (portrait) dp(mobile) else px(tv)
+    private fun settingsText(text: String, tv: Int, mobile: Int, color: Int = N.TEXT, weight: Int = 400, mono: Boolean = false, tag: String? = null) =
+        txt(text, tv, color, weight, mono, tag).apply { if (portrait) textSize = mobile.toFloat() }
+
     /** Logs this TV out on Jio's side first (so it stops counting against the device limit), then clears the local sign-in. */
     private fun signOut() {
         if (signingOut) return
@@ -108,9 +114,9 @@ class SettingsActivity : Activity() {
             setOnClickListener { goTo(HomeActivity::class.java) }
         }
         navBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; noClip() }
-        title = txt("", 36, N.TEXT, 600); intro = txt("", 22, N.MUTED).apply { setLineSpacing(0f, 1.25f) }
+        title = settingsText("", 36, 20, N.TEXT, 600); intro = settingsText("", 22, 13, N.MUTED).apply { setLineSpacing(0f, 1.25f) }
         rowsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; noClip() }
-        setContentView(FrameLayout(this).apply {
+        if (portrait) buildPortrait() else setContentView(FrameLayout(this).apply {
             setBackgroundColor(N.BG); noClip()
             addView(View(context).apply { setBackgroundColor(N.SURFACE2) }, FrameLayout.LayoutParams(px(640), -1))
             addView(back, FrameLayout.LayoutParams(-2, px(52)).apply { setMargins(px(96), px(54), 0, 0) })
@@ -129,6 +135,51 @@ class SettingsActivity : Activity() {
             addView(scroll, FrameLayout.LayoutParams(-1, -1).apply { setMargins(px(712), px(142), px(72), 0) })
         })
         render()
+    }
+
+    private fun buildPortrait() {
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(N.BG) }
+        root.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), 0, dp(12), 0)
+            addView(BrandMark(context), LinearLayout.LayoutParams(dp(27), dp(27)))
+            addView(settingsText("Vistaar", 28, 20, weight = 600), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
+            addView(LinearLayout(context).apply {
+                gravity = Gravity.CENTER; background = rr(N.SURFACE, dp(10), N.HAIR, dp(1)); isFocusable = true
+                setPadding(dp(8), 0, dp(8), 0)
+                addView(icon(R.drawable.ic_left, 20, N.TEXT2), LinearLayout.LayoutParams(dp(14), dp(14)))
+                addView(settingsText("Home", 20, 13, N.TEXT2), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(4) })
+                setOnClickListener { goTo(HomeActivity::class.java) }
+            }, LinearLayout.LayoutParams(-2, dp(44)))
+        }, LinearLayout.LayoutParams(-1, dp(56)))
+        root.addView(View(this).apply { setBackgroundColor(N.HAIR) }, LinearLayout.LayoutParams(-1, dp(1)))
+        val sidebarWidth = dp((resources.configuration.screenWidthDp * .32f).toInt().coerceIn(108, 170))
+        val panes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        panes.addView(android.widget.ScrollView(this).apply {
+            setBackgroundColor(N.SURFACE2); isFillViewport = true; isVerticalScrollBarEnabled = false
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(7), dp(13), dp(7), dp(14))
+                addView(LinearLayout(context).apply {
+                    gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), 0, 0, 0)
+                    addView(icon(R.drawable.ic_settings, 24, N.TEXT2), LinearLayout.LayoutParams(dp(19), dp(19)))
+                    addView(settingsText("Settings", 48, 15, N.TEXT, 600), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(7) })
+                }, LinearLayout.LayoutParams(-1, dp(42)).apply { bottomMargin = dp(8) })
+                addView(navBox, LinearLayout.LayoutParams(-1, -2))
+            })
+        }, LinearLayout.LayoutParams(sidebarWidth, -1))
+        panes.addView(View(this).apply { setBackgroundColor(N.HAIR) }, LinearLayout.LayoutParams(dp(1), -1))
+        scroll = android.widget.ScrollView(this).apply {
+            isFillViewport = true; isVerticalScrollBarEnabled = true; clipToPadding = false
+            setPadding(dp(11), dp(13), dp(10), dp(14))
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(title, LinearLayout.LayoutParams(-1, -2))
+                addView(intro, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4); bottomMargin = dp(11) })
+                addView(rowsBox, LinearLayout.LayoutParams(-1, -2))
+            })
+        }
+        panes.addView(scroll, LinearLayout.LayoutParams(0, -1, 1f))
+        root.addView(panes, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(root)
     }
 
     override fun onResume() { super.onResume(); if (Store.hasAccess) { Catalog.onChange = { render() }; Catalog.start(false); render() } }
@@ -150,38 +201,38 @@ class SettingsActivity : Activity() {
         cats.forEachIndexed { i, c ->
             val on = i == current
             navBox.addView(LinearLayout(this).apply {
-                gravity = Gravity.CENTER_VERTICAL; focusSkin(px(14), if (on) N.SEL else Color.TRANSPARENT, 1.02f); setPadding(px(20), 0, px(20), 0)
-                addView(icon(c.icon, 26, if (on) N.TEXT else N.MUTED, if (on) "p" else "m"), LinearLayout.LayoutParams(px(26), px(26)))
-                addView(txt(c.label, 22, if (on) N.TEXT else N.MUTED, if (on) 600 else 500, tag = if (on) "p" else "s"), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = px(18) })
-                addView(icon(R.drawable.ic_right, 18, N.DIM, "m"), LinearLayout.LayoutParams(px(18), px(18)))
+                gravity = Gravity.CENTER_VERTICAL; focusSkin(measure(14, 10), if (on) N.SEL else Color.TRANSPARENT, 1.02f); setPadding(measure(20, 7), 0, measure(20, 5), 0)
+                addView(icon(c.icon, 26, if (on) N.TEXT else N.MUTED, if (on) "p" else "m"), LinearLayout.LayoutParams(measure(26, 17), measure(26, 17)))
+                addView(txt(c.label, 22, if (on) N.TEXT else N.MUTED, if (on) 600 else 500, tag = if (on) "p" else "s"), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = measure(18, 6) })
+                addView(icon(R.drawable.ic_right, 18, N.DIM, "m"), LinearLayout.LayoutParams(measure(18, 10), measure(18, 10)))
                 val skin = onFocusChangeListener
                 setOnFocusChangeListener { v, f -> skin.onFocusChange(v, f); if (f && current != i) { current = i; post { render(true) } } }
-                setOnClickListener { current = i; render() }
-            }, LinearLayout.LayoutParams(-1, px(68)).apply { bottomMargin = px(6) })
+                setOnClickListener { if (current != i) { current = i; render(); scroll.scrollTo(0, 0) } }
+            }, LinearLayout.LayoutParams(-1, measure(68, 46)).apply { bottomMargin = measure(6, 3) })
         }
         val cat = cats[current]; title.text = cat.label; intro.text = cat.intro
         rowsBox.removeAllViews()
         cat.rows().forEach { r ->
             rowsBox.addView(LinearLayout(this).apply {
-                gravity = Gravity.CENTER_VERTICAL; setPadding(px(28), px(14), px(28), px(14)); minimumHeight = px(92)
-                if (r.kind == 2) background = rr(N.SURFACE, px(16)) else focusSkin(px(16), N.SURFACE, 1.02f)
+                gravity = Gravity.CENTER_VERTICAL; setPadding(measure(28, 9), measure(14, 9), measure(28, 7), measure(14, 9)); minimumHeight = measure(92, 52)
+                if (r.kind == 2) background = rr(N.SURFACE, measure(16, 11)) else focusSkin(measure(16, 11), N.SURFACE, if (portrait) 1f else 1.02f)
                 addView(LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
-                    addView(txt(r.label, 24, if (r.destructive) 0xFFFF6B6B.toInt() else N.TEXT, 500, tag = if (r.destructive) null else "p"))
-                    if (r.desc.isNotEmpty()) addView(txt(r.desc, 18, N.MUTED, tag = "s"), LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(4) })
+                    addView(settingsText(r.label, 24, 14, if (r.destructive) 0xFFFF6B6B.toInt() else N.TEXT, 500, tag = if (r.destructive) null else "p"))
+                    if (r.desc.isNotEmpty()) addView(settingsText(r.desc, 18, 12, N.MUTED, tag = "s"), LinearLayout.LayoutParams(-1, -2).apply { topMargin = measure(4, 3) })
                 }, LinearLayout.LayoutParams(0, -2, 1f))
-                if (r.value.isNotEmpty()) addView(txt(r.value, if (r.kind == 2) 20 else 22, N.MUTED, mono = r.kind == 2, tag = "s"), LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(24) })
+                if (r.value.isNotEmpty()) addView(settingsText(r.value, if (r.kind == 2) 20 else 22, 11, N.MUTED, mono = r.kind == 2, tag = "s").apply { if (portrait) { maxWidth = dp(76); gravity = Gravity.END } }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = measure(24, 6) })
                 if (r.selected != null) addView(icon(R.drawable.ic_check, 26, N.ACCENT, "a").apply { visibility = if (r.selected) View.VISIBLE else View.INVISIBLE },
-                    LinearLayout.LayoutParams(px(26), px(26)).apply { marginStart = px(14) })
-                else if (r.kind == 1) addView(icon(R.drawable.ic_right, 18, N.MUTED, "m"), LinearLayout.LayoutParams(px(18), px(18)).apply { marginStart = px(14) })
+                    LinearLayout.LayoutParams(measure(26, 14), measure(26, 14)).apply { marginStart = measure(14, 5) })
+                else if (r.kind == 1) addView(icon(R.drawable.ic_right, 18, N.MUTED, "m"), LinearLayout.LayoutParams(measure(18, 12), measure(18, 12)).apply { marginStart = measure(14, 5) })
                 r.act?.let { a -> setOnClickListener { a() } }
-            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(8) })
+            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = measure(8, 5) })
         }
         if (current == cats.lastIndex) { // About: the studio wordmark, white + #E63946
             rowsBox.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(android.widget.ImageView(context).apply { setImageResource(R.drawable.brand_wordmark) }, LinearLayout.LayoutParams(px(240), px(53)))
-                addView(txt("https://fortyseven.dev", 22, N.TEXT2), LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(14); marginStart = px(2) })
+                addView(android.widget.ImageView(context).apply { setImageResource(R.drawable.brand_wordmark) }, LinearLayout.LayoutParams(measure(240, 112), measure(53, 25)))
+                addView(settingsText("https://fortyseven.dev", 22, 12, N.TEXT2), LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(14); marginStart = px(2) })
             }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(36); marginStart = px(8) })
         }
         if (hadFocus) rowsBox.getChildAt(focusedRow)?.requestFocus() // stay on the row that was just used

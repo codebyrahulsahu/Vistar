@@ -41,7 +41,7 @@
         <activity android:name=".PlaylistActivity" android:exported="false" />
         <activity android:name=".GuideActivity" android:exported="false" />
         <activity android:name=".FavoritesActivity" android:exported="false" />
-        <activity android:name=".SearchActivity" android:exported="false" />
+        <activity android:name=".SearchActivity" android:exported="false" android:windowSoftInputMode="adjustResize|stateAlwaysVisible" />
         <activity android:name=".SettingsActivity" android:exported="false" />
         <activity android:name=".RemoteActivity" android:exported="false" />
         <activity android:name=".RenameActivity" android:exported="false" />
