@@ -18,7 +18,14 @@ jobs:
           cache: gradle
       - name: Build and test Android
         working-directory: android
-        run: bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+        run: |
+          set -o pipefail
+          if ! bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug 2>&1 | tee "$RUNNER_TEMP/gradle.log"; then
+            grep -E '^e: |^error:|^> |^Caused by:' "$RUNNER_TEMP/gradle.log" | tail -25 | while IFS= read -r line; do
+              printf '::error::%s\n' "$line"
+            done
+            exit 1
+          fi
       - name: Verify APK signature and package
         run: |
           apk=android/app/build/outputs/apk/debug/app-debug.apk

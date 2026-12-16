@@ -96,7 +96,7 @@ class SearchActivity : Activity(), RemoteText {
             layoutManager = GridLayoutManager(context, columns).apply {
                 spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() { override fun getSpanSize(position: Int) = if (position == 0) columns else 1 }
             }
-            adapter = this@SearchActivity.adapter; itemAnimator = null; clipToPadding = false
+            this.adapter = this@SearchActivity.adapter; itemAnimator = null; clipToPadding = false
             setPadding(dp(8), 0, dp(8), dp(14))
         }
         root.addView(results, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -126,7 +126,7 @@ class SearchActivity : Activity(), RemoteText {
 
     private fun showKeyboard() {
         input.requestFocus()
-        input.post { if (input.hasFocus() && hasWindowFocus()) (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(input, InputMethodManager.SHOW_IMPLICIT) }
+        input.post { if (input.hasFocus() && input.hasWindowFocus()) (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(input, InputMethodManager.SHOW_IMPLICIT) }
     }
     private fun hideKeyboard() { (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(input.windowToken, 0) }
     private fun navigate(to: Class<*>) { hideKeyboard(); goTo(to) }
