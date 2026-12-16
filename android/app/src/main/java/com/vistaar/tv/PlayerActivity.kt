@@ -303,17 +303,19 @@ class PlayerActivity : Activity() {
             contentDescription = desc; background = glass(16); isFocusable = true; setOnClickListener { run(it) }
         }
         mobileTitle = mobileText("", 14, bold = true).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END }
+        lateinit var headerDetails: View
         mobileHeader = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL; background = glass(); setPadding(dp(5), dp(4), dp(5), dp(4))
             addView(headerIcon(R.drawable.ic_left, "Back to channels") { finish() }, LinearLayout.LayoutParams(dp(42), dp(42)))
-            addView(LinearLayout(context).apply {
+            headerDetails = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL; addView(mobileTitle)
                 addView(LinearLayout(context).apply {
                     gravity = Gravity.CENTER_VERTICAL; addView(BrandMark(context), LinearLayout.LayoutParams(dp(13), dp(13)))
                     addView(mobileText("Vistaar", 11, N.TEXT2), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(4); marginEnd = dp(7) })
                     addView(liveBadgeMobile); addView(playbackStatus)
                 })
-            }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8); marginEnd = dp(6) })
+            }
+            addView(headerDetails, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8); marginEnd = dp(6) })
             audioShortcut = headerIcon(R.drawable.ic_audio, "Audio") { toggleMute() }
             addView(audioShortcut, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(4) })
             addView(touchLabel("⋮", 24f).apply {
@@ -360,17 +362,21 @@ class PlayerActivity : Activity() {
         }
         arrangeControls = {
             val portrait = portraitPlayer
+            headerDetails.visibility = if (portrait) View.INVISIBLE else View.VISIBLE
             audioShortcut.visibility = if (portrait) View.GONE else View.VISIBLE
             playPauseButton.visibility = if (portrait) View.GONE else View.VISIBLE
             touchRow.removeAllViews(); liveRow.removeAllViews()
+            val liveCount = if (recordCard == null || recordCard?.visibility == View.GONE) 1 else 2
+            touchRow.weightSum = if (portrait) 1f else (4 + liveCount).toFloat()
+            touchRow.setPadding(0, 0, if (portrait) 0 else dp(4) * liveCount, 0)
             for (card in actions) {
-                if (portrait && card === refreshShortcut) continue
                 val liveAction = card === goLive || card === recordCard
-                val row = if (portrait && liveAction) liveRow else touchRow
+                if (portrait && !liveAction && card !== fullscreen) continue
+                val row = if (liveAction) liveRow else touchRow
                 card.getChildAt(1).visibility = if (!portrait || liveAction) View.VISIBLE else View.GONE
-                val height = dp(if (portrait) 44 else 60)
-                val params = if (portrait && liveAction) LinearLayout.LayoutParams(dp(60), height) else LinearLayout.LayoutParams(0, height, 1f)
-                params.marginEnd = dp(4)
+                val height = dp(if (portrait || liveAction) 44 else 60)
+                val params = if (liveAction) LinearLayout.LayoutParams(dp(60), height) else LinearLayout.LayoutParams(0, height, 1f)
+                params.marginEnd = if (portrait && !liveAction) 0 else dp(4)
                 row.addView(card, params)
             }
             liveRow.addView(seekRow, LinearLayout.LayoutParams(0, dp(44), 1f))
