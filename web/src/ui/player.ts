@@ -1,4 +1,4 @@
-import { rewindTarget } from '../rewind'
+import { forwardTarget, rewindTarget } from '../rewind'
 import { Catalog } from '../catalog'
 import { clear, h, icon } from '../dom'
 import { focused, focusFirst, setFocus } from '../nav/focus'
@@ -56,21 +56,37 @@ export function playerScreen(p: Params): Screen {
     // from Guide can recreate the player with a channel or catch-up programme the viewer already left.
     App.go('guide', { id: c.id, from: { name: 'player', params: { ...p, id: c.id, replay: replay || undefined } } })
   })
-  const watchLiveB = ctl('play', 'Watch Live', () => tune(index))
-  const controls = h('div', { class: 'ctl' }, favB, qualB, audB, aspB, guideB, watchLiveB)
+  const controls = h('div', { class: 'ctl' }, favB, qualB, audB, aspB, guideB)
   const seekNotice = h('span', { class: 'seek-notice', role: 'status' })
-  const rewindB = ctl('left', 'Back 10 seconds', () => {
-    const target = rewindTarget(video.currentTime, video.seekable)
+  const liveOffset = h('span', { class: 'seek-notice' })
+  const edge = () => video.seekable.length ? video.seekable.end(video.seekable.length - 1) : null
+  function seek(target: number | null) {
     seekNotice.textContent = ''
-    if (target === null) seekNotice.textContent = 'No earlier buffered video available.'
+    if (target === null) seekNotice.textContent = 'No seekable video available in that direction.'
     else {
       try { video.currentTime = target }
-      catch { seekNotice.textContent = 'This stream cannot rewind right now.' }
+      catch { seekNotice.textContent = 'This stream cannot seek right now.' }
     }
     bump()
+  }
+  const rewindB = ctl('left', 'Back 10 seconds', () => seek(rewindTarget(video.currentTime, video.seekable)))
+  const forwardB = ctl('right', 'Forward 10 seconds', () => seek(forwardTarget(video.currentTime, video.seekable)))
+  const liveB = ctl('play', 'Go Live', () => {
+    const end = edge()
+    if (replay) { tune(index); return }
+    seek(end === null ? null : Math.max(video.seekable.start(video.seekable.length - 1), end - 1))
   })
+  function updateSeek() {
+    const end = edge()
+    const behind = end === null ? 0 : Math.max(0, Math.round(end - video.currentTime))
+    liveOffset.textContent = replay || end === null ? '' : behind <= 3 ? 'Live edge' : `${behind}s behind live`
+    rewindB.setAttribute('aria-disabled', String(rewindTarget(video.currentTime, video.seekable) === null))
+    forwardB.setAttribute('aria-disabled', String(forwardTarget(video.currentTime, video.seekable) === null))
+    liveB.setAttribute('aria-disabled', String(!replay && (end === null || behind <= 3)))
+  }
+  for (const event of ['timeupdate', 'progress', 'loadedmetadata', 'loadstart']) video.addEventListener(event, updateSeek)
   video.addEventListener('loadstart', () => { seekNotice.textContent = '' })
-  const seekControls = h('div', { class: 'ctl seek-controls' }, rewindB, seekNotice)
+  const seekControls = h('div', { class: 'ctl seek-controls' }, rewindB, forwardB, liveB, liveOffset, seekNotice)
   const live = liveBadge()
   const hud = h('div', { class: 'hud hide' },
     h('div', { class: 'grad' }),
@@ -84,9 +100,21 @@ export function playerScreen(p: Params): Screen {
   const panelTitle = h('h3'), panelList = h('div')
   const panel = h('div', { class: 'panel hide' }, panelTitle, panelList)
   const errTitle = h('h2'), errMsg = h('p')
-  const retryB = h('div', { class: 'btn', f: true, onclick: () => { hideError(); retries = 0; tune(index) } }, 'Try again')
+  let retryTimer = 0, bufferingTimer = 0, stalls = 0
+  function saveReport() {
+    // Deliberate allowlist: no channel names, stream URLs, credentials or raw error strings.
+    const report = { mode: replay ? 'catch-up' : 'live', chrome: Platform.chromium,
+      mediaErrorCode: video.error?.code ?? null, readyState: video.readyState, retries,
+      bufferingEvents: stalls, online: navigator.onLine, automaticQuality: engine.autoLevel }
+    const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }))
+    const link = h('a', { href: url, download: 'vistaar-playback-report.json' })
+    document.body.appendChild(link); link.click(); link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+  const reportB = ctl('warning', 'Save playback report', saveReport)
+  const retryB = h('div', { class: 'btn', f: true, onclick: () => { hideError(); retries = 0; replay ? tuneReplay(replay) : tune(index) } }, 'Try again')
   const errCard = h('div', { class: 'errcard hide' }, h('div', { class: 'wi' }, icon('warning', 56)), errTitle, errMsg,
-    h('div', { class: 'bs' }, retryB, h('div', { class: 'btn', f: true, onclick: () => leave() }, 'Back to channels')))
+    h('div', { class: 'bs' }, retryB, reportB, h('div', { class: 'btn', f: true, onclick: () => leave() }, 'Back to channels')))
   const loading = h('div', { style: { position: 'absolute', right: '96px', top: '70px', fontSize: '22px', color: 'var(--text2)' } })
 
   // Always-visible back affordance for a mouse user: the HUD's own "Back to channels" button only shows while the
@@ -103,27 +131,49 @@ export function playerScreen(p: Params): Screen {
       action.catch(() => {})
     },
   }, 'Full screen') : null
+  function playerShortcuts(event: KeyboardEvent) {
+    if (panelOpen || errorShown || event.repeat || event.ctrlKey || event.altKey || event.metaKey || (event.target as HTMLElement)?.closest('input, textarea, button, [contenteditable]')) return
+    if (event.code === 'Space') { event.preventDefault(); event.stopImmediatePropagation(); if (video.paused) video.play().catch(() => {}); else video.pause() }
+    else if (event.key.toLowerCase() === 'f') { event.preventDefault(); fullscreen?.click() }
+  }
   const updateFullscreenButton = () => {
     if (fullscreen) fullscreen.textContent = !!document.fullscreenElement ? 'Exit full screen' : 'Full screen'
   }
 
   const el = h('div', { class: 'screen player' }, video, hud, loading, panel, errCard, deskBack, fullscreen)
 
-  engine.onFirstFrame = () => { loading.textContent = ''; Catalog.clearBad(channels[index].id); retries = 0 }
-  engine.onTracks = () => labels()
-  // some channels' CDN edge goes briefly unreachable (manifest fetch just hangs, caught by the engine's own watchdog)
-  // and needs a few reloads to ride out, not just one or two -- seen live needing 3 on the Sony bouquet
   const MAX_RETRIES = 4
-  engine.onError = (msg) => {
-    if (replay) { // a catch-up stream that "resolved" OK but won't actually play: retry it, then give up on catch-up, not on live
-      const pr = replay
-      if (retries++ < MAX_RETRIES) { setMeta('Reconnecting…'); reveal(true); tuneReplay(pr) }
-      else showError('Catch-up unavailable', pr.title + " can't be played back right now. Try watching live instead.")
-      return
-    }
+  let playbackStarted = false, stableSince = 0
+  const markPlaying = () => { clearTimeout(bufferingTimer); loading.textContent = ''; stableSince = Date.now() }
+  video.addEventListener('timeupdate', () => { if (stableSince && Date.now() - stableSince > 30000) retries = 0 })
+  video.addEventListener('playing', markPlaying)
+  video.addEventListener('waiting', () => {
+    clearTimeout(bufferingTimer)
+    if (!playbackStarted || video.paused || errorShown) return
+    stableSince = 0; stalls++
+    bufferingTimer = window.setTimeout(() => { if (!video.paused && !errorShown) loading.textContent = 'Buffering…' }, 500)
+  })
+  engine.onFirstFrame = () => { playbackStarted = true; markPlaying(); Catalog.clearBad(channels[index].id) }
+  engine.onTracks = () => labels()
+  engine.onError = () => {
+    if (retryTimer || errorShown) return
     ready.delete(channels[index].id)
-    if (retries++ < MAX_RETRIES) { setMeta('Reconnecting…'); reveal(true); tune(index) }
-    else { Catalog.markBad(channels[index].id); showError('Playback error', 'The stream stopped (' + String(msg).slice(0, 60) + '). Check your connection and try again.') }
+    if (retries < MAX_RETRIES) {
+      retries++
+      clearTimeout(bufferingTimer)
+      loading.textContent = navigator.onLine ? `Reconnecting… (${retries}/${MAX_RETRIES})` : 'Offline · waiting to reconnect…'
+      setMeta('Reconnecting…'); reveal(true)
+      const pr = replay
+      retryTimer = window.setTimeout(() => { retryTimer = 0; pr ? tuneReplay(pr) : tune(index) }, Math.min(8000, 1000 * 2 ** (retries - 1)))
+    } else {
+      if (!replay) Catalog.markBad(channels[index].id)
+      showError(replay ? 'Catch-up unavailable' : 'Playback interrupted', 'Check your connection, then try again or switch channels.')
+    }
+  }
+  function resumeOnline() {
+    if (!retryTimer) return
+    clearTimeout(retryTimer); retryTimer = 0
+    replay ? tuneReplay(replay) : tune(index)
   }
 
   // ---- hud
@@ -152,13 +202,16 @@ export function playerScreen(p: Params): Screen {
     aspB.lastChild!.textContent = ASPECTS[aspect][1]
     ;(guideB as HTMLElement).style.display = ch.url ? 'none' : ''
     qualB.style.display = audB.style.display = ch.url ? 'none' : ''
-    ;(watchLiveB as HTMLElement).style.display = replay ? '' : 'none'
   }
   function showLoading() {
+    clearTimeout(retryTimer); retryTimer = 0
+    clearTimeout(bufferingTimer); playbackStarted = false; stableSince = 0
+    engine.stop()
+    updateSeek()
     const ch = channels[index]
     clear(logoSlot); logoSlot.appendChild(logoBox(ch, 64)); chName.textContent = Catalog.label(ch); chNum.textContent = String(Catalog.numberOf(ch))
     ptitle.textContent = Catalog.label(ch); setMeta('Loading…'); tStart.textContent = tEnd.textContent = ''; (bar.firstChild as HTMLElement).style.width = '0%'
-    labels(); reveal(true); loading.textContent = 'Loading…'
+    labels(); reveal(true); loading.textContent = retries ? 'Reconnecting…' : 'Loading…'
   }
   function showInfo(focusControls = false) {
     const ch = channels[index]
@@ -193,6 +246,7 @@ export function playerScreen(p: Params): Screen {
   }
 
   function showError(t: string, m: string) {
+    clearTimeout(bufferingTimer); loading.textContent = ''
     errorShown = true; errTitle.textContent = t; errMsg.textContent = m; errCard.classList.remove('hide'); clearTimeout(hideTimer); hud.classList.add('hide'); panel.classList.add('hide'); panelOpen = false
     setFocus(retryB)
   }
@@ -255,6 +309,8 @@ export function playerScreen(p: Params): Screen {
   return {
     el,
     mount() {
+      window.addEventListener('online', resumeOnline)
+      if (Platform.isWindows) document.addEventListener('keydown', playerShortcuts, true)
       document.addEventListener('fullscreenchange', updateFullscreenButton)
       video.style.objectFit = ASPECTS[aspect][0]
       // The HUD (with the "Back to channels" button) only shows on a remote key press; a mouse has no such thing,
@@ -262,6 +318,9 @@ export function playerScreen(p: Params): Screen {
       if (Platform.isWindows) { el.addEventListener('mousemove', () => reveal(false)); el.addEventListener('click', () => { if (!hudOn()) showInfo(true) }) }
     },
     unmount() {
+      window.removeEventListener('online', resumeOnline)
+      document.removeEventListener('keydown', playerShortcuts, true)
+      clearTimeout(retryTimer); clearTimeout(bufferingTimer)
       document.removeEventListener('fullscreenchange', updateFullscreenButton)
       if (Platform.isWindows && document.fullscreenElement) document.exitFullscreen().catch(() => {})
       gen++; engine.stop(); clearTimeout(hideTimer); clearInterval(tickTimer) },

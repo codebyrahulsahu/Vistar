@@ -127,6 +127,11 @@ export const App = {
       onKey: (a, e) => (dialogEl ? false : !!(this.screen && this.screen.onKey && this.screen.onKey(a, e))),
     })
     if (Platform.isWindows) {
+      document.addEventListener('keydown', event => {
+        if (event.ctrlKey && !event.altKey && event.key.toLowerCase() === 'f' && SIDEBAR_SCREENS.has(this.name as Name)) {
+          event.preventDefault(); this.go('search')
+        }
+      })
       deskBackBtn = h('div', { class: 'btn small deskback deskback-global', f: true, onclick: () => this.back() }, icon('left', 22), 'Back')
       deskBackBtn.style.display = 'none'
       document.body.appendChild(deskBackBtn)

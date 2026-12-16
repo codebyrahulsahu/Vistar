@@ -18,7 +18,7 @@ export function logoBox(ch: Channel, size = 56): HTMLElement {
   const el = h('div', { class: 'logo', style: { width: size + 'px', height: size + 'px' } })
   const initials = ch.name.replace(/[^A-Za-z0-9 ]/g, '').split(' ').filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || 'TV'
   if (ch.logo) {
-    const img = h('img', { src: ch.logo, alt: '' }) as HTMLImageElement
+    const img = h('img', { src: ch.logo, alt: '', loading: 'lazy', decoding: 'async' }) as HTMLImageElement
     img.onerror = () => { img.remove(); el.insertBefore(document.createTextNode(initials), el.firstChild) }
     el.appendChild(img)
   } else el.appendChild(document.createTextNode(initials))

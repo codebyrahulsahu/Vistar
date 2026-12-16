@@ -13,3 +13,10 @@ test('does not seek without DVR or at the start of the range', () => {
   expect(rewindTarget(100, ranges())).toBeNull()
   expect(rewindTarget(100, ranges([100, 110]))).toBeNull()
 })
+
+test('fast forwards without jumping into a gap or past the live edge', async () => {
+  const { forwardTarget } = await import('../src/rewind')
+  expect(forwardTarget(130, ranges([120, 150]))).toBe(140)
+  expect(forwardTarget(145, ranges([120, 150], [160, 200]))).toBe(149.75)
+  expect(forwardTarget(150, ranges([120, 150]))).toBeNull()
+})
