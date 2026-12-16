@@ -325,3 +325,11 @@ body.desktop .desktop-free-classic{height:1080px;overflow:hidden}
 .floating-live-caption{position:absolute;bottom:0;left:0;right:0;padding:18px 12px 9px;background:linear-gradient(transparent,#000d);color:#fff;font:14px system-ui;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
 .floating-live-close{position:absolute;right:7px;top:7px;width:34px;height:34px;display:grid;place-items:center;background:#101522e8;color:#fff;border:1px solid #7689a6;border-radius:50%;font:24px/1 system-ui;cursor:pointer}
 .floating-live-close:hover,.floating-live-close:focus-visible{background:#384963}
+
+.floating-live-expand{position:absolute;right:47px;top:7px;width:34px;height:34px;display:grid;place-items:center;background:#101522e8;color:#fff;border:1px solid #7689a6;border-radius:50%;font:24px/1 system-ui;cursor:pointer}
+.floating-live-expand:hover,.floating-live-expand:focus-visible{background:#384963}
+body.desktop.desktop-home-on #app:has(.desktop-home-scalable){width:calc(1920px / var(--home-scale,1));zoom:calc(var(--home-zoom,1) * var(--home-scale,1))!important}
+body.desktop .desktop-home-scalable,body.desktop .desktop-home-scalable .homebg,body.desktop .desktop-home-scalable .hscroll,body.desktop .desktop-home-scalable .hcol{width:100%}
+body.desktop .desktop-home-scalable .hcol > div:last-child{width:100%!important}
+.home-size-tools{align-items:center}
+.home-size-tools output{min-width:58px;text-align:center;color:var(--text2);font-variant-numeric:tabular-nums}

@@ -41,13 +41,17 @@ export function playerScreen(p: Params): Screen {
   let hideTimer = 0, tickTimer = 0, aspect = 0
   const ASPECTS: Array<[string, string]> = [['contain', 'Fit'], ['cover', 'Zoom'], ['fill', 'Stretch']]
   let panelOpen = false, errorShown = false, floating = false
+  let attachFloatingVideo: (() => void) | null = null
 
   function backToChannels() {
     if (!Platform.isWindows || replay || errorShown || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) { leave(); return }
     const title = channels[index].name
     const close = h('button', { class: 'floating-live-close', type: 'button', title: 'Close floating player', 'aria-label': 'Close floating player', onclick: dismiss }, '×')
     const caption = h('div', { class: 'floating-live-caption' }, title)
-    const mini = h('section', { class: 'floating-live', 'aria-label': `Floating live player: ${title}` }, caption, close)
+    const expand = h('button', { class: 'floating-live-expand', type: 'button', title: 'Return to full screen', 'aria-label': 'Return to full screen', onclick: restore }, '⤢')
+    const mini = h('section', { class: 'floating-live', 'aria-label': `Floating live player: ${title}`, ondblclick: (event: MouseEvent) => {
+      if (!(event.target as HTMLElement).closest('button')) restore()
+    } }, caption, expand, close)
     document.body.appendChild(mini)
     // Keep the very same video and playback engine so the live stream does not reload.
     const moveBefore = (mini as HTMLElement & { moveBefore?: (node: Node, before: Node) => void }).moveBefore
@@ -55,8 +59,24 @@ export function playerScreen(p: Params): Screen {
     else mini.insertBefore(video, caption)
     floating = true
     closeFloatingPlayer = dismiss
+    const previousErrorHandler = engine.onError
     engine.onError = () => { caption.textContent = 'Stream interrupted'; engine.stop() }
     leave()
+
+    function restore() {
+      if (closeFloatingPlayer !== dismiss) return
+      closeFloatingPlayer = null
+      floating = false
+      engine.onError = previousErrorHandler
+      attachFloatingVideo = () => {
+        const target = el as HTMLElement & { moveBefore?: (node: Node, before: Node | null) => void }
+        if (target.moveBefore) target.moveBefore(video, el.firstChild)
+        else el.prepend(video)
+        mini.remove()
+      }
+      App.go('player', { ...p, id: channels[index].id }, screen)
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {})
+    }
 
     function dismiss() {
       if (closeFloatingPlayer !== dismiss) return
@@ -341,16 +361,17 @@ export function playerScreen(p: Params): Screen {
 
   if (replay) tuneReplay(replay); else tune(index)
 
-  return {
+  const screen: Screen = {
     el,
     mount() {
+      attachFloatingVideo?.(); attachFloatingVideo = null
       window.addEventListener('online', resumeOnline)
       if (Platform.isWindows) document.addEventListener('keydown', playerShortcuts, true)
       document.addEventListener('fullscreenchange', updateFullscreenButton)
       video.style.objectFit = ASPECTS[aspect][0]
       // The HUD (with the "Back to channels" button) only shows on a remote key press; a mouse has no such thing,
       // so without this a desktop viewer has no way back out of a playing channel at all.
-      if (Platform.isWindows) { el.addEventListener('mousemove', () => reveal(false)); el.addEventListener('click', () => { if (!hudOn()) showInfo(true) }) }
+      if (Platform.isWindows) { el.onmousemove = () => reveal(false); el.onclick = () => { if (!hudOn()) showInfo(true) } }
     },
     unmount() {
       window.removeEventListener('online', resumeOnline)
@@ -382,4 +403,5 @@ export function playerScreen(p: Params): Screen {
       return false
     },
   }
+  return screen
 }

@@ -32,11 +32,21 @@ export function homeScreen(p?: { focusId?: string | number; focusRow?: number },
   const col = h('div', Platform.isWindows ? { class: 'hcol' } : { class: 'hcol', style: { paddingTop: '0' } }, hero, categories, rows)
   const scroll = h('div', { class: 'hscroll' }, col)
   const loading = h('div', { class: 'empty', style: { left: '96px', top: '260px', fontSize: '28px' } }, page === 'home' ? 'Loading your channels…' : `Loading ${pageTitle}…`)
-  const desktop = (window as any).vistaarDesktop
-  const sizes = page === 'home' && Platform.isWindows && desktop?.resizeHome ? h('div', { class: 'home-size-tools', role: 'group', 'aria-label': 'Window size' },
-    ...([['Smaller', 'smaller'], ['Larger', 'larger'], ['Default size', 'reset']] as const).map(([label, action]) =>
-      h('button', { type: 'button', class: 'home-youtube', f: true, onclick: () => desktop.resizeHome(action).catch(() => {}) }, label))) : null
-  const el = h('div', { class: Platform.isWindows ? 'screen desktop-home' : 'screen' }, backdrop, shade1, shade2, scroll, loading, header.el, sizes, page !== 'home' && h('h1', { class: 'browse-title' }, pageTitle))
+  let zoom = Math.min(1.25, Math.max(0.55, Number(Store.str('homeDesktopZoom')) || 1))
+  const zoomLabel = h('output', { 'aria-live': 'polite' }, `${Math.round(zoom * 100)}%`)
+  function setZoom(value: number) {
+    zoom = Math.min(1.25, Math.max(0.55, Math.round(value * 100) / 100))
+    const host = document.getElementById('app')!
+    host.style.setProperty('--home-scale', String(zoom))
+    zoomLabel.textContent = `${Math.round(zoom * 100)}%`
+    Store.put('homeDesktopZoom', String(zoom))
+  }
+  const sizes = page === 'home' && Platform.isWindows ? h('div', { class: 'home-size-tools', role: 'group', 'aria-label': 'Home zoom' },
+    h('button', { type: 'button', class: 'home-youtube', f: true, onclick: () => setZoom(zoom - 0.15) }, 'Zoom −'),
+    zoomLabel,
+    h('button', { type: 'button', class: 'home-youtube', f: true, onclick: () => setZoom(zoom + 0.15) }, 'Zoom +'),
+    h('button', { type: 'button', class: 'home-youtube', f: true, onclick: () => setZoom(1) }, 'Reset')) : null
+  const el = h('div', { class: Platform.isWindows ? 'screen desktop-home desktop-home-scalable' : 'screen' }, backdrop, shade1, shade2, scroll, loading, header.el, sizes, page !== 'home' && h('h1', { class: 'browse-title' }, pageTitle))
 
   const frac = (s: number, e: number) => Math.max(0, Math.min(1, (Date.now() - s) / Math.max(1, e - s)))
   const homePool = (): Channel[] => { const p = Catalog.playableChannels(); return p.length ? p : Catalog.scanning ? [] : Catalog.freeChannels() }
@@ -171,6 +181,7 @@ export function homeScreen(p?: { focusId?: string | number; focusRow?: number },
   return {
     el,
     mount() {
+      if (Platform.isWindows) setZoom(zoom)
 
       Catalog.onChange = render; Catalog.start(false); render()
       // the channel may also sit in "Recently watched" (it was just played), so look in its own row first or that

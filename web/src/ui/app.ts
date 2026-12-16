@@ -101,7 +101,7 @@ export const App = {
   name: '' as Name | '', params: undefined as any, screen: null as Screen | null,
   register(name: Name, f: (p: any) => Screen) { factories[name] = f },
 
-  go(name: Name, params?: any) {
+  go(name: Name, params?: any, restoredScreen?: Screen) {
     const youtube = document.querySelector<HTMLButtonElement>('button[data-youtube][aria-pressed="true"]')
     if (youtube) youtube.click()
     if (this.screen && this.screen.unmount) this.screen.unmount()
@@ -110,7 +110,7 @@ export const App = {
     clear(host)
     this.name = name; this.params = params
     if (Platform.isWindows) { document.body.classList.toggle('desktop-home-on', topBrowse(name)); window.scrollTo(0, 0) }
-    const s = factories[name](params)
+    const s = restoredScreen || factories[name](params)
     this.screen = s
     host.appendChild(s.el); setRoot(s.el); setFocus(null)
     if (s.mount) s.mount()

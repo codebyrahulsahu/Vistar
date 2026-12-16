@@ -57,7 +57,7 @@ export function browserScreen(kind: Kind, params?: { focusId?: string }): Screen
     h('div', { class: 'col-cats' }, tabs, catBox),
     h('div', { class: 'col-list' }, list.el, empty),
     aside)
-  const el = h('div', { class: Platform.isWindows && kind === 'free' ? 'screen desktop-home desktop-free-classic' : 'screen' }, body, header.el)
+  const el = h('div', { class: Platform.isWindows && kind !== 'jio' ? 'screen desktop-home desktop-free-classic' : 'screen' }, body, header.el)
 
   // ---- data
   function pool(): Channel[] {
