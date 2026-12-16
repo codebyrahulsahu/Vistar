@@ -4,7 +4,7 @@ on:
   push:
     branches: ['arena/b17a1351-vistar']
 permissions:
-  contents: read
+  contents: write
 jobs:
   package:
     runs-on: windows-2022
@@ -28,3 +28,13 @@ jobs:
           name: Vistaar-Windows-x64
           path: artifacts/Vistaar-Setup-Windows-x64.exe
           if-no-files-found: error
+      - name: Publish direct installer download
+        if: github.ref == 'refs/heads/arena/b17a1351-vistar' && github.event_name == 'push'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create v0.5.0-windows.1 artifacts/Vistaar-Setup-Windows-x64.exe
+          --target ${{ github.sha }} --title 'Vistaar for Windows 10 (64-bit)'
+          --notes 'Download and run the unsigned setup EXE. Windows 10 launch and Jio playback have not been verified.'
+          --latest=false
