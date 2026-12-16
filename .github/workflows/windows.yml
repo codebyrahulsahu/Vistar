@@ -35,6 +35,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view v0.5.0-windows.10 *> $null
+          gh release view v0.5.0-windows.11 *> $null
           if ($LASTEXITCODE -eq 0) { exit 0 }
-          gh release create v0.5.0-windows.10 artifacts/Vistaar-Setup-Windows-x64.exe --target ${{ github.sha }} --title "Vistaar for Windows 10 (64-bit)" --notes "Adds a local, video-only screen region recorder. The setup EXE is unsigned. Offline show downloads are not available." --latest=false
+          gh release create v0.5.0-windows.11 artifacts/Vistaar-Setup-Windows-x64.exe --target ${{ github.sha }} --title "Vistaar for Windows 10 (64-bit)" --notes "Region recording with optional duration and Windows system audio. The setup EXE is unsigned. Offline show downloads are not available." --latest=false

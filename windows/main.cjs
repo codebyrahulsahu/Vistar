@@ -1,5 +1,6 @@
 const { app, BrowserWindow, ipcMain, WebContentsView, desktopCapturer, dialog, screen } = require('electron')
-const { writeFile } = require('node:fs/promises')
+const { open, rename, unlink } = require('node:fs/promises')
+const { randomUUID } = require('node:crypto')
 const { join } = require('node:path')
 const { pathToFileURL } = require('node:url')
 const relay = require('./relay.cjs')
@@ -41,7 +42,17 @@ app.whenReady().then(() => {
   }
   const recorderPath = join(__dirname, 'recorder.html')
   const recorderURL = pathToFileURL(recorderPath).href
-  let recorderWindow = null
+  let recorderWindow = null, recording = null, choosingRecordingPath = false
+  async function endRecording(keep) {
+    const current = recording
+    if (!current) return false
+    recording = null
+    try {
+      await current.file.close()
+      if (keep) { await rename(current.temp, current.destination); return true }
+    } finally { await unlink(current.temp).catch(() => {}) }
+    return false
+  }
   win.on('close', () => recorderWindow?.close())
   ipcMain.handle('open-region-recorder', event => {
     assertLocal(event)
@@ -55,25 +66,48 @@ app.whenReady().then(() => {
     wc.setWindowOpenHandler(() => ({ action: 'deny' }))
     wc.on('will-navigate', event => event.preventDefault())
     wc.session.setDisplayMediaRequestHandler(async (request, callback) => {
-      if (recorderWindow !== panel || request.frame !== wc.mainFrame || request.frame.url !== recorderURL || !request.userGesture || request.audioRequested) { callback({}); return }
+      if (recorderWindow !== panel || request.frame !== wc.mainFrame || request.frame.url !== recorderURL || !request.userGesture) { callback({}); return }
       try {
         const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } })
         const primary = sources.find(source => source.display_id === String(screen.getPrimaryDisplay().id)) || (sources.length === 1 ? sources[0] : null)
-        callback(primary && recorderWindow === panel ? { video: primary } : {})
+        callback(primary && recorderWindow === panel ? { video: primary, ...(request.audioRequested ? { audio: 'loopback' } : {}) } : {})
       } catch { callback({}) }
     })
     const recorderSession = wc.session
-    panel.on('closed', () => { recorderWindow = null; recorderSession.setDisplayMediaRequestHandler(null) })
+    panel.on('closed', () => { recorderWindow = null; recorderSession.setDisplayMediaRequestHandler(null); endRecording(false).catch(() => {}) })
     return panel.loadFile(recorderPath)
   })
-  ipcMain.handle('save-region-recording', async (event, data) => {
+  const assertRecorder = event => {
     const panel = recorderWindow
     if (!panel || event.sender !== panel.webContents || event.senderFrame !== panel.webContents.mainFrame || event.senderFrame.url !== recorderURL) throw new Error('Untrusted recorder caller')
-    if (!(data instanceof ArrayBuffer) || !data.byteLength || data.byteLength > 65_000_000) throw new Error('Invalid recording size')
-    const result = await dialog.showSaveDialog(panel, { defaultPath: 'Vistaar-recording.webm', filters: [{ name: 'WebM video', extensions: ['webm'] }] })
-    if (result.canceled || !result.filePath) return false
-    await writeFile(result.filePath, Buffer.from(data))
-    return true
+    return panel
+  }
+  ipcMain.handle('begin-region-recording', async event => {
+    const panel = assertRecorder(event)
+    if (recording || choosingRecordingPath) throw new Error('A recording is already open')
+    choosingRecordingPath = true
+    try {
+      const result = await dialog.showSaveDialog(panel, { defaultPath: 'Vistaar-recording.webm', filters: [{ name: 'WebM video', extensions: ['webm'] }] })
+      if (result.canceled || !result.filePath || recorderWindow !== panel) return false
+      const temp = `${result.filePath}.${randomUUID()}.partial`
+      const file = await open(temp, 'wx')
+      if (recorderWindow !== panel) { await file.close(); await unlink(temp); return false }
+      recording = { file, temp, destination: result.filePath, busy: false }
+      return true
+    } finally { choosingRecordingPath = false }
+  })
+  ipcMain.handle('append-region-recording', async (event, data) => {
+    assertRecorder(event)
+    const current = recording
+    if (!current || current.busy || !(data instanceof ArrayBuffer) || !data.byteLength || data.byteLength > 16_000_000) throw new Error('Invalid recording chunk')
+    current.busy = true
+    try { await current.file.writeFile(Buffer.from(data)) }
+    finally { current.busy = false }
+  })
+  ipcMain.handle('end-region-recording', (event, keep) => {
+    assertRecorder(event)
+    if (recording?.busy) throw new Error('Recording still writing')
+    return endRecording(keep === true)
   })
   ipcMain.handle('minimize-window', event => { assertLocal(event); win.minimize() })
   ipcMain.handle('close-youtube', event => { assertLocal(event); closeYouTube() })

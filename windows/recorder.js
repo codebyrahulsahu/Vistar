@@ -4,24 +4,27 @@ const previewButton = document.querySelector('#preview')
 const start = document.querySelector('#start')
 const stop = document.querySelector('#stop')
 const status = document.querySelector('#status')
+const minutes = document.querySelector('#minutes')
+const audio = document.querySelector('#audio')
 const ctx = preview.getContext('2d')
-let screenStream, recorder, origin, area, frame, timer, countdown
+let screenStream, recorder, origin, area, frame, countdown
 let active = false
 function cleanup() {
-  clearInterval(frame); clearTimeout(timer); clearInterval(countdown)
+  clearInterval(frame); clearInterval(countdown)
   screenStream?.getTracks().forEach(track => track.stop())
   screenStream = null; video.srcObject = null; area = null; origin = null
   preview.hidden = true; previewButton.disabled = false; start.disabled = stop.disabled = true
-  active = false
+  active = false; audio.disabled = minutes.disabled = false
 }
 previewButton.onclick = async () => {
-  previewButton.disabled = true
+  previewButton.disabled = audio.disabled = true
   try {
-    screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })
+    screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: audio.checked })
     screenStream.getVideoTracks()[0].addEventListener('ended', () => {
       if (recorder?.state === 'recording') recorder.stop()
       else { cleanup(); status.textContent = 'Screen capture ended.' }
     })
+    if (audio.checked && !screenStream.getAudioTracks().length) { cleanup(); status.textContent = 'System audio is unavailable. Turn it off to record video only.'; return }
     video.srcObject = screenStream
     await video.play()
     preview.width = video.videoWidth; preview.height = video.videoHeight
@@ -55,42 +58,63 @@ preview.onpointerup = () => {
   if (!start.disabled) status.textContent = `Selected ${area[2]} × ${area[3]} pixels.`
 }
 preview.onpointercancel = () => { origin = null; area = null; start.disabled = true }
-start.onclick = () => {
+start.onclick = async () => {
   if (active || !area || !screenStream) return
-  active = true; start.disabled = previewButton.disabled = true
+  const limit = minutes.valueAsNumber
+  if (!minutes.validity.valid || !Number.isFinite(limit) || limit < 0) { status.textContent = 'Enter a valid time limit, or 0 for no limit.'; return }
+  active = true; start.disabled = previewButton.disabled = minutes.disabled = true
   const [x,y,w,h] = area
   const canvas = document.createElement('canvas')
   const scale = Math.min(1, 1920 / w, 1080 / h)
   canvas.width = Math.max(2, Math.floor(w * scale) & ~1); canvas.height = Math.max(2, Math.floor(h * scale) & ~1)
   const output = canvas.getContext('2d', { alpha: false })
   const draw = () => output.drawImage(video, x,y,w,h, 0,0,canvas.width,canvas.height)
-  let cropped
+  let cropped, opened = false
   try {
-    draw(); cropped = canvas.captureStream(24)
-    recorder = new MediaRecorder(cropped, { mimeType: 'video/webm', videoBitsPerSecond: 3_000_000 })
-    const chunks = []; let bytes = 0
-    recorder.ondataavailable = event => {
-      if (!event.data.size) return
-      chunks.push(event.data); bytes += event.data.size
-      if (bytes >= 60_000_000 && recorder.state === 'recording') recorder.stop()
+    opened = await window.recorderFiles.begin()
+    if (!opened) {
+      active = false; start.disabled = previewButton.disabled = minutes.disabled = false
+      status.textContent = 'Save cancelled. Start again to choose a file.'; return
     }
-    recorder.onerror = () => { cropped.getTracks().forEach(track => track.stop()); cleanup(); status.textContent = 'Recording failed.' }
+    if (!screenStream) throw new Error('Screen capture ended')
+    draw(); cropped = canvas.captureStream(24)
+    screenStream.getAudioTracks().forEach(track => cropped.addTrack(track))
+    recorder = new MediaRecorder(cropped, { mimeType: 'video/webm', videoBitsPerSecond: 3_000_000 })
+    let writes = Promise.resolve(), pendingBytes = 0, failed = false
+    recorder.ondataavailable = event => {
+      const size = event.data.size
+      if (!size || failed) return
+      pendingBytes += size
+      if (pendingBytes > 32_000_000) { failed = true; stop.click(); return }
+      writes = writes.then(async () => {
+        if (!failed) await window.recorderFiles.append(await event.data.arrayBuffer())
+      }).catch(() => { failed = true; stop.click() }).finally(() => { pendingBytes -= size })
+    }
+    recorder.onerror = () => { failed = true; stop.click() }
     recorder.onstop = async () => {
-      cropped.getTracks().forEach(track => track.stop()); cleanup(); previewButton.disabled = true; status.textContent = 'Preparing recording…'
+      cropped.getTracks().forEach(track => track.stop()); cleanup(); previewButton.disabled = audio.disabled = true
+      status.textContent = 'Finalizing recording…'
       try {
-        const saved = await window.recorderFiles.save(await new Blob(chunks, { type: 'video/webm' }).arrayBuffer())
-        status.textContent = saved ? 'Recording saved.' : 'Save cancelled.'
+        await writes
+        const saved = await window.recorderFiles.end(!failed)
+        status.textContent = saved ? 'Recording saved.' : 'Recording could not be saved. Check available disk space.'
       } catch { status.textContent = 'Could not save the recording.' }
-      finally { previewButton.disabled = false }
+      finally { previewButton.disabled = audio.disabled = false }
     }
     recorder.start(500)
-    // Keep capture scheduling active even if the recorder window is minimized.
     frame = setInterval(draw, 1000/24)
     const began = Date.now()
-    const showTime = () => { status.textContent = `Recording · ${Math.floor((Date.now()-began)/1000)} s. Return here to stop and save.` }
-    countdown = setInterval(showTime, 1000); showTime()
-    timer = setTimeout(() => stop.click(), 120_000)
+    const showTime = () => {
+      const elapsed = Date.now() - began
+      status.textContent = `Recording · ${Math.floor(elapsed/1000)} s${limit === 0 ? '' : ` / ${limit} min`}.`
+      if (limit > 0 && elapsed >= limit * 60_000) stop.click()
+    }
     stop.disabled = false
-  } catch { cropped?.getTracks().forEach(track => track.stop()); cleanup(); status.textContent = 'Could not start recording.' }
+    countdown = setInterval(showTime, 250); showTime()
+  } catch {
+    cropped?.getTracks().forEach(track => track.stop()); cleanup()
+    if (opened) await window.recorderFiles.end(false).catch(() => {})
+    status.textContent = 'Could not start recording.'
+  }
 }
 stop.onclick = () => { if (recorder?.state === 'recording') recorder.stop() }
