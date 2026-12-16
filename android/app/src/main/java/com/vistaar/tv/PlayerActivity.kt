@@ -1,6 +1,9 @@
 package com.vistaar.tv
 
 import android.app.Activity
+import android.app.AlertDialog
+import android.media.projection.MediaProjectionManager
+import android.widget.Toast
 import android.app.PictureInPictureParams
 import android.content.pm.PackageManager
 import android.os.Build
@@ -62,6 +65,10 @@ class PlayerActivity : Activity() {
     private lateinit var seekBar: SeekBar
     private lateinit var touchRow: LinearLayout
     private var scrubbing = false
+    private var recordCard: LinearLayout? = null
+    private var recordRequestPending = false
+    private var recordChannel = -1L
+    private val recordRequestCode = 804
     private lateinit var playbackStatus: TextView
     private var resumeAfterBackground = false
     private var immersive = false
@@ -257,6 +264,9 @@ class PlayerActivity : Activity() {
             touchButton("Fullscreen", R.drawable.ic_fullscreen) { immersive = !immersive; applyFullscreen() },
         )
         if (canFloat) actions.add(touchButton("Float", R.drawable.ic_float) { enterFloatingPlayer() })
+        if (Build.VERSION.SDK_INT >= 29) {
+            recordCard = touchButton("Record", R.drawable.ic_record) { toggleRecording() }.also { actions.add(4, it) }
+        }
         actions.add(touchButton("Audio", R.drawable.ic_audio) { openAudio() })
         actions.add(touchButton("Fit / Zoom", R.drawable.ic_aspect) { cycleAspect() })
         touchRow = LinearLayout(this).apply {
@@ -297,6 +307,46 @@ class PlayerActivity : Activity() {
         else String.format(Locale.US, "%02d:%02d", s / 60, s % 60)
     }
 
+    private fun recordingAllowed(): Boolean = replay == null && !errorShown &&
+        player.playbackState == Player.STATE_READY && player.currentMediaItem?.localConfiguration?.drmConfiguration == null
+
+    @Suppress("DEPRECATION")
+    private fun toggleRecording() {
+        if (PlayerRecordingService.active) { stopVideoRecording(); return }
+        if (recordRequestPending) return
+        if (!recordingAllowed()) { Toast.makeText(this, "Recording is available only for playing, unprotected live channels.", Toast.LENGTH_SHORT).show(); return }
+        AlertDialog.Builder(this).setTitle("Record live video?")
+            .setMessage("This records video only, without audio. On Android 14+, choose this app if offered. On older devices the whole screen may be recorded, including notifications. Record only content you have permission to capture.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Continue") { _, _ ->
+                if (recordingAllowed()) {
+                    val manager = getSystemService(MediaProjectionManager::class.java)
+                    recordChannel = channels[index].id
+                    recordRequestPending = true
+                    try { startActivityForResult(manager.createScreenCaptureIntent(), recordRequestCode) }
+                    catch (_: Exception) { recordRequestPending = false; Toast.makeText(this, "Screen capture is unavailable", Toast.LENGTH_SHORT).show() }
+                }
+            }.show()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != recordRequestCode) return
+        recordRequestPending = false
+        if (Build.VERSION.SDK_INT < 29 || resultCode != RESULT_OK || data == null || !recordingAllowed() || channels[index].id != recordChannel) return
+        val metrics = resources.displayMetrics
+        try {
+            startForegroundService(Intent(this, PlayerRecordingService::class.java).setAction(PlayerRecordingService.START)
+                .putExtra(PlayerRecordingService.CONSENT, data).putExtra(PlayerRecordingService.WIDTH, metrics.widthPixels)
+                .putExtra(PlayerRecordingService.HEIGHT, metrics.heightPixels).putExtra(PlayerRecordingService.DENSITY, metrics.densityDpi))
+        } catch (_: Exception) { Toast.makeText(this, "Could not start video recording", Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun stopVideoRecording() {
+        if (PlayerRecordingService.active) startService(Intent(this, PlayerRecordingService::class.java).setAction(PlayerRecordingService.STOP))
+    }
+
     private fun seekBy(delta: Long) {
         val target = seekTarget(player.currentPosition, player.duration, delta, player.isCurrentMediaItemSeekable)
         if (target == null) android.widget.Toast.makeText(this, "This stream does not support seeking.", android.widget.Toast.LENGTH_SHORT).show()
@@ -309,6 +359,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun enterFloatingPlayer() {
+        stopVideoRecording()
         if (Build.VERSION.SDK_INT >= 26 && canFloat && !errorShown && player.playbackState == Player.STATE_READY) {
             try { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()) }
             catch (_: IllegalStateException) { /* unavailable in the current window state */ }
@@ -343,6 +394,13 @@ class PlayerActivity : Activity() {
         val badge = if (replay != null) "CATCH-UP" else "●  LIVE"
         liveBadgeMobile.text = android.text.SpannableString(badge).apply {
             if (replay == null) setSpan(android.text.style.ForegroundColorSpan(0xFFFF3946.toInt()), 0, 1, 0)
+        }
+        recordCard?.let { card ->
+            val rec = PlayerRecordingService.active
+            card.visibility = if (replay == null) View.VISIBLE else View.GONE
+            card.contentDescription = if (rec) "Stop recording" else "Record live video"
+            (card.getChildAt(1) as TextView).text = if (rec) "Stop REC" else "Record"
+            (card.getChildAt(0) as ImageView).setColorFilter(if (rec) 0xFFFF3946.toInt() else Color.WHITE)
         }
         val duration = player.duration
         val canSeek = duration > 0 && player.isCurrentMediaItemSeekable
@@ -636,6 +694,7 @@ class PlayerActivity : Activity() {
     private val audioCheck = Runnable { noAudio.visibility = if (player.playbackState == Player.STATE_READY && audioStatus() == "NO_AUDIO_TRACK") View.VISIBLE else View.GONE }
 
     private fun tune(i: Int) {
+        stopVideoRecording()
         ui.removeCallbacks(audioCheck); noAudio.visibility = View.GONE
         index = (i + channels.size) % channels.size
         val ch = channels[index]; val g = ++gen
@@ -680,6 +739,7 @@ class PlayerActivity : Activity() {
 
     /** Plays a past programme's catch-up stream on the current channel, instead of resolving what's live. */
     private fun tuneReplay(p: Program) {
+        stopVideoRecording()
         ui.removeCallbacks(audioCheck); noAudio.visibility = View.GONE
         val ch = channels[index]; val g = ++gen
         if (ch.id != lastId) {
@@ -744,6 +804,7 @@ class PlayerActivity : Activity() {
     // Every exit path (back, "Back to channels", an error screen) ends here, so the caller's list can focus
     // whichever channel was actually left on -- the zapped-to one, not just the one originally tapped to get in.
     override fun finish() {
+        stopVideoRecording()
         if (index in channels.indices) setResult(RESULT_OK, Intent().putExtra("id", channels[index].id))
         super.finish()
     }
@@ -759,6 +820,7 @@ class PlayerActivity : Activity() {
     }
 
     override fun onStop() {
+        stopVideoRecording()
         super.onStop(); ui.removeCallbacks(touchTick)
         if (::player.isInitialized && !(Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode)) {
             resumeAfterBackground = player.playWhenReady; player.pause()

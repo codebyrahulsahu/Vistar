@@ -1,0 +1,137 @@
+package com.vistaar.tv
+
+import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.ContentValues
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.MediaRecorder
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.ParcelFileDescriptor
+import android.provider.MediaStore
+import android.widget.Toast
+import kotlin.math.min
+
+/** Uses Android's consent-based screen capture. It never attempts to capture protected surfaces. */
+class PlayerRecordingService : Service() {
+    companion object {
+        const val START = "com.vistaar.mobile.record.START"
+        const val STOP = "com.vistaar.mobile.record.STOP"
+        const val CONSENT = "consent"
+        const val WIDTH = "width"
+        const val HEIGHT = "height"
+        const val DENSITY = "density"
+        @Volatile var active = false
+            private set
+        private const val CHANNEL = "live_recording"
+        private const val NOTICE = 80
+    }
+
+    private var projection: MediaProjection? = null
+    private var display: VirtualDisplay? = null
+    private var recorder: MediaRecorder? = null
+    private var destination: Uri? = null
+    private var file: ParcelFileDescriptor? = null
+    private var started = false
+    private var stopping = false
+    private val projectionCallback = object : MediaProjection.Callback() {
+        override fun onStop() { finishRecording() }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    @Suppress("DEPRECATION")
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == STOP) { finishRecording(); return START_NOT_STICKY }
+        if (Build.VERSION.SDK_INT < 29 || intent?.action != START) { stopSelf(); return START_NOT_STICKY }
+        if (active) return START_NOT_STICKY
+        try {
+            val notificationManager = getSystemService(NotificationManager::class.java)
+            notificationManager.createNotificationChannel(NotificationChannel(CHANNEL, "Live video recording", NotificationManager.IMPORTANCE_LOW))
+            val stop = PendingIntent.getService(this, 0, Intent(this, javaClass).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
+            val notification = Notification.Builder(this, CHANNEL)
+                .setSmallIcon(android.R.drawable.presence_video_online)
+                .setContentTitle("Vistaar is recording video")
+                .setContentText("Tap Stop to save your recording")
+                .setOngoing(true).addAction(Notification.Action.Builder(null, "Stop", stop).build()).build()
+            startForeground(NOTICE, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+            val consent = intent.getParcelableExtra<Intent>(CONSENT) ?: error("Missing recording consent")
+            val token = getSystemService(MediaProjectionManager::class.java).getMediaProjection(Activity.RESULT_OK, consent)
+                ?: error("Screen capture unavailable")
+            projection = token
+            token.registerCallback(projectionCallback, Handler(Looper.getMainLooper()))
+            val w = intent.getIntExtra(WIDTH, 1280).coerceAtLeast(2)
+            val h = intent.getIntExtra(HEIGHT, 720).coerceAtLeast(2)
+            val shortSide = min(w, h)
+            val scale = min(1.0, min(1920.0 / maxOf(w, h), 1080.0 / shortSide))
+            val width = ((w * scale).toInt() and -2).coerceAtLeast(2)
+            val height = ((h * scale).toInt() and -2).coerceAtLeast(2)
+            val values = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, "Vistaar-${System.currentTimeMillis()}.mp4")
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Vistaar Recordings")
+                put(MediaStore.Video.Media.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: error("Storage unavailable")
+            destination = uri
+            val fd = contentResolver.openFileDescriptor(uri, "w") ?: error("Storage unavailable")
+            file = fd
+            val writer = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else MediaRecorder()
+            recorder = writer
+            writer.setVideoSource(MediaRecorder.VideoSource.SURFACE)
+            writer.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            writer.setVideoEncoder(MediaRecorder.VideoEncoder.H264)
+            writer.setVideoSize(width, height)
+            writer.setVideoFrameRate(30)
+            writer.setVideoEncodingBitRate(4_000_000)
+            writer.setOutputFile(fd.fileDescriptor)
+            writer.setOnErrorListener { _, _, _ -> finishRecording() }
+            writer.prepare()
+            display = token.createVirtualDisplay("Vistaar recording", width, height, intent.getIntExtra(DENSITY, 160), DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, writer.surface, null, null)
+                ?: error("Capture display unavailable")
+            writer.start()
+            started = true
+            active = true
+        } catch (_: Exception) {
+            Toast.makeText(this, "Could not start video recording", Toast.LENGTH_SHORT).show()
+            finishRecording()
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun finishRecording() {
+        if (stopping) return
+        stopping = true
+        active = false
+        val saved = started && runCatching { recorder?.stop(); true }.getOrDefault(false)
+        runCatching { display?.release() }; display = null
+        runCatching { recorder?.release() }; recorder = null
+        runCatching { file?.close() }; file = null
+        projection?.let { token -> runCatching { token.unregisterCallback(projectionCallback); token.stop() } }; projection = null
+        destination?.let { uri ->
+            val stored = runCatching {
+                if (saved) contentResolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null) > 0
+                else { contentResolver.delete(uri, null, null); false }
+            }.getOrDefault(false)
+            if (!stored) runCatching { contentResolver.delete(uri, null, null) }
+            Toast.makeText(this, if (stored) "Saved to Movies → Vistaar Recordings" else "No video was saved", Toast.LENGTH_LONG).show()
+        }
+        destination = null
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onDestroy() { finishRecording(); super.onDestroy() }
+}
