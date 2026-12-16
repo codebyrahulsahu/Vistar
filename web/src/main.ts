@@ -81,8 +81,10 @@ if (Platform.isWindows) {
   // Fit the 1920x1080 canvas to the window (a no-op on a 1080p TV; handy when testing on a PC).
   const fit = () => {
     const app = document.getElementById('app')!
+    if (document.body.classList.contains('mobile-player')) { app.style.transform = ''; return }
     const k = Math.min(window.innerWidth / 1920, window.innerHeight / 1080)
     app.style.transformOrigin = '0 0'; app.style.transform = k === 1 ? '' : 'scale(' + k + ')'
   }
+  ;(window as any).__fitVistaarCanvas = fit
   fit(); window.addEventListener('resize', fit)
 }

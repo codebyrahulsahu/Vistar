@@ -12,4 +12,5 @@ const res = await build({
 })
 cpSync('src/index.html', out + '/index.html')
 cpSync('src/theme.css', out + '/theme.css')
+cpSync('src/mobile-player.css', out + '/mobile-player.css')
 if (res.errors.length) process.exit(1)

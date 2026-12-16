@@ -6,7 +6,8 @@ import { focused, focusFirst, setFocus } from '../nav/focus'
 import { Platform } from '../platform'
 import { Engine, resolve, resolveCatchup, type Resolved } from '../playback'
 import { Store } from '../store'
-import type { Channel, Program } from '../types'
+import { GENRES, type Channel, type Program } from '../types'
+import { Free } from '../free'
 import { App, askSignIn, dialog, type Name, type Screen } from './app'
 import { Session, authFailed } from '../api'
 import { fmtTime, langName, liveBadge, logoBox, progressBar } from './widgets'
@@ -144,6 +145,99 @@ export function playerScreen(p: Params): Screen {
   for (const event of ['timeupdate', 'progress', 'loadedmetadata', 'loadstart']) video.addEventListener(event, updateSeek)
   video.addEventListener('loadstart', () => { seekNotice.textContent = '' })
   const seekControls = h('div', { class: 'ctl seek-controls' }, rewindB, forwardB, liveB, liveOffset, seekNotice)
+  const mobileFrame = h('div', { class: 'mobile-video-frame' }, video)
+  const mobileInfoTitle = h('div', { class: 'mobile-info-title' })
+  const mobileInfoMeta = h('div', { class: 'mobile-info-meta' })
+  const mobileBrowseList = h('div', { class: 'mobile-browse-list' })
+  let mobileLocked = false
+  let mobileLandscapeLock: HTMLElement | null = null
+  const mobileControl = (name: string, label: string, click: (event: Event) => void, extra = '') => h('button', {
+    class: `mobile-control ${extra}`.trim(), type: 'button', 'aria-label': label,
+    onclick: (event: Event) => { event.stopPropagation(); click(event) },
+  }, icon(name, 24), label ? h('span', null, label) : null)
+  const mobileIconButton = (name: string, label: string, click: (event: Event) => void, extra = '') => h('button', {
+    class: `mobile-icon-control ${extra}`.trim(), type: 'button', 'aria-label': label, title: label,
+    onclick: (event: Event) => { event.stopPropagation(); click(event) },
+  }, icon(name, 24))
+  const menuLock = h('button', { class: 'mobile-menu-item', type: 'button', onclick: (event: Event) => {
+    event.stopPropagation(); mobileLocked = !mobileLocked; mobileMenu.classList.add('hide'); mobileControls.classList.toggle('locked', mobileLocked)
+    menuLock.textContent = mobileLocked ? 'Unlock controls' : 'Lock controls'
+    if (mobileLandscapeLock) { mobileLandscapeLock.lastChild!.textContent = mobileLocked ? 'Unlock' : 'Lock'; mobileLandscapeLock.setAttribute('aria-label', mobileLocked ? 'Unlock controls' : 'Lock controls') }
+  } }, 'Lock controls')
+  const mobileMenu = h('div', { class: 'mobile-menu hide' }, menuLock)
+  const mobileMenuButton = mobileIconButton('more', 'More options', (event) => { event.stopPropagation(); mobileMenu.classList.toggle('hide') })
+  const mobilePlay = mobileIconButton('play', 'Play', () => { if (video.paused) video.play().catch(() => {}); else video.pause() }, 'mobile-play')
+  const mobileBackPortrait = mobileIconButton('down', 'Back to channels', () => backToChannels(), 'mobile-back-portrait')
+  const mobileBackLandscape = mobileIconButton('left', 'Back to channels', () => backToChannels(), 'mobile-back-landscape')
+  const mobileAudio = mobileIconButton('audio', 'Audio options', () => openAudio(), 'mobile-audio')
+  const mobileTopTitle = h('span', { class: 'mobile-top-title' })
+  const mobileTopNumber = h('span', { class: 'mobile-top-number' })
+  const mobileTop = h('div', { class: 'mobile-topbar' },
+    h('div', { class: 'mobile-top-left' }, mobileBackPortrait, mobileBackLandscape, h('div', { class: 'mobile-top-copy' }, h('div', { class: 'mobile-top-heading' }, mobileTopTitle, mobileTopNumber), h('div', { class: 'mobile-top-live' }, h('span', { class: 'mobile-provider' }, 'V Vistaar'), h('span', { class: 'mobile-live-dot' }, '●'), h('span', null, 'LIVE')))),
+    h('div', { class: 'mobile-top-right' }, mobileAudio, mobileMenuButton, mobileMenu))
+  const mobileCenter = h('div', { class: 'mobile-center-controls' },
+    mobileIconButton('rewind10', 'Rewind 10 seconds', () => seek(rewindTarget(video.currentTime, video.seekable)), 'mobile-skip'),
+    mobilePlay,
+    mobileIconButton('forward10', 'Forward 10 seconds', () => seek(forwardTarget(video.currentTime, video.seekable)), 'mobile-skip'))
+  const mobileControls = h('div', { class: 'mobile-controls hide' }, mobileTop, mobileCenter)
+  function toggleMobileFullscreen() {
+    try {
+      if (document.fullscreenElement) document.exitFullscreen?.()?.catch(() => {})
+      else (document.documentElement as any).requestFullscreen?.()?.catch(() => {})
+    } catch { /* Fullscreen is not supported by every mobile browser. */ }
+  }
+  const mobileRecord = mobileControl('record', 'Record', () => { if (!replay) recording?.toggle() }, 'mobile-record')
+  const mobileActions = h('div', { class: 'mobile-actions' },
+    h('div', { class: 'mobile-action-left' },
+      mobileControl('broadcast', 'Go Live', () => liveB.click()),
+      mobileRecord,
+      mobileLandscapeLock = mobileControl('lock', 'Lock', () => {
+        mobileLocked = !mobileLocked; mobileControls.classList.toggle('locked', mobileLocked)
+        mobileLandscapeLock!.lastChild!.textContent = mobileLocked ? 'Unlock' : 'Lock'
+        mobileLandscapeLock!.setAttribute('aria-label', mobileLocked ? 'Unlock controls' : 'Lock controls')
+      }, 'mobile-landscape-lock')),
+    h('div', { class: 'mobile-action-right' },
+      mobileIconButton('fullscreen', 'Fullscreen', () => toggleMobileFullscreen(), 'mobile-portrait-fullscreen'),
+      mobileControl('fullscreen', 'Fullscreen', () => toggleMobileFullscreen(), 'mobile-landscape-fullscreen'),
+      mobileControl('aspect', 'Fit / Zoom', () => aspB.click(), 'mobile-landscape-fit')))
+  const mobileDetails = h('div', { class: 'mobile-details' },
+    h('div', { class: 'mobile-details-heading' }, mobileInfoTitle, liveBadge()), mobileInfoMeta)
+  const mobileBrowse = h('section', { class: 'mobile-browse' }, h('h2', null, 'Browse Channels'), mobileBrowseList)
+  function mobileCategory(ch: Channel): string { return ch.url ? Free.catName(ch.lang) : (GENRES.find(([id]) => id === ch.cat)?.[1] || 'Other') }
+  function mobileCategoryKey(ch: Channel): string { return ch.url ? `free:${Free.catName(ch.lang)}` : `jio:${ch.cat}` }
+  function renderMobileBrowse() {
+    if (!mobileBrowseList) return
+    const ch = channels[index]
+    if (!ch) return
+    const category = mobileCategoryKey(ch)
+    const matches = Catalog.allFor(ch).filter((candidate) => mobileCategoryKey(candidate) === category)
+    clear(mobileBrowseList)
+    matches.forEach((candidate) => {
+      const card = h('button', { class: 'mobile-browse-card', type: 'button', 'aria-label': `Play ${Catalog.label(candidate)}`, onclick: (event: Event) => {
+        event.stopPropagation()
+        const sameCategory = Catalog.allFor(candidate).filter((item) => mobileCategoryKey(item) === mobileCategoryKey(candidate))
+        if (sameCategory.length) { channels = sameCategory; index = Math.max(0, channels.findIndex((item) => item.id === candidate.id)); tune(index) }
+      } }, logoBox(candidate, 54), h('span', null, Catalog.label(candidate)))
+      mobileBrowseList.appendChild(card)
+    })
+  }
+  function updateMobileChannel() {
+    const ch = channels[index]
+    if (!ch) return
+    const title = Catalog.label(ch)
+    mobileTopTitle.textContent = title
+    mobileTopNumber.textContent = ` · ${Catalog.numberOf(ch)}/${Catalog.allFor(ch).length}`
+    mobileInfoTitle.textContent = title
+    mobileInfoMeta.textContent = `${Catalog.numberOf(ch)}/${Catalog.allFor(ch).length} · ${mobileCategory(ch)} · V Vistaar`
+    renderMobileBrowse()
+  }
+  mobileFrame.addEventListener('click', () => {
+    if (mobileLocked) return
+    if (mobileControls.classList.contains('hide')) reveal(false)
+    else hideHud()
+  })
+  video.addEventListener('play', () => { mobilePlay.innerHTML = ''; mobilePlay.appendChild(icon('pause', 30)); mobilePlay.setAttribute('aria-label', 'Pause') })
+  video.addEventListener('pause', () => { mobilePlay.innerHTML = ''; mobilePlay.appendChild(icon('play', 30)); mobilePlay.setAttribute('aria-label', 'Play') })
   const live = liveBadge()
   const hud = h('div', { class: 'hud hide' },
     h('div', { class: 'grad' }),
@@ -206,7 +300,7 @@ export function playerScreen(p: Params): Screen {
     if (fullscreen) fullscreen.textContent = !!document.fullscreenElement ? 'Exit full screen' : 'Full screen'
   }
 
-  const el = h('div', { class: 'screen player' }, video, hud, loading, panel, errCard, deskBack, desktopPlayerTools, recordDot)
+  const el = h('div', { class: 'screen player' }, mobileFrame, mobileControls, mobileActions, mobileDetails, mobileBrowse, hud, loading, panel, errCard, deskBack, desktopPlayerTools, recordDot)
 
   const MAX_RETRIES = 4
   let playbackStarted = false, stableSince = 0
@@ -246,10 +340,11 @@ export function playerScreen(p: Params): Screen {
   const hudOn = () => !hud.classList.contains('hide')
   function reveal(sticky: boolean) {
     clearTimeout(hideTimer); hud.classList.remove('hide'); hud.style.opacity = '1'
+    mobileControls.classList.remove('hide'); mobileActions.classList.remove('hide')
     clearInterval(tickTimer); tickTimer = window.setInterval(progress, 15000)
     if (!sticky) hideTimer = window.setTimeout(hideHud, 7000)
   }
-  function hideHud() { if (!panelOpen && !errorShown) { hud.classList.add('hide'); setFocus(null) } }
+  function hideHud() { if (!panelOpen && !errorShown) { hud.classList.add('hide'); mobileControls.classList.add('hide'); mobileActions.classList.add('hide'); mobileMenu.classList.add('hide'); setFocus(null) } }
   function bump() { if (hudOn() && !panelOpen) { clearTimeout(hideTimer); hideTimer = window.setTimeout(hideHud, 7000) } }
   function progress() {
     if (replay) { const d = video.duration; (bar.firstChild as HTMLElement).style.width = (d > 0 ? Math.max(0, Math.min(1, video.currentTime / d)) : 0) * 100 + '%'; return }
@@ -280,6 +375,7 @@ export function playerScreen(p: Params): Screen {
     updateSeek()
     const ch = channels[index]
     clear(logoSlot); logoSlot.appendChild(logoBox(ch, 64)); chName.textContent = Catalog.label(ch); chNum.textContent = String(Catalog.numberOf(ch))
+    updateMobileChannel()
     ptitle.textContent = Catalog.label(ch); setMeta('Loading…'); tStart.textContent = tEnd.textContent = ''; (bar.firstChild as HTMLElement).style.width = '0%'
     labels(); reveal(true); loading.textContent = retries ? 'Reconnecting…' : 'Loading…'
   }
@@ -326,7 +422,7 @@ export function playerScreen(p: Params): Screen {
 
   function showError(t: string, m: string) {
     clearTimeout(bufferingTimer); loading.textContent = ''
-    errorShown = true; errTitle.textContent = t; errMsg.textContent = m; errCard.classList.remove('hide'); clearTimeout(hideTimer); hud.classList.add('hide'); panel.classList.add('hide'); panelOpen = false
+    errorShown = true; errTitle.textContent = t; errMsg.textContent = m; errCard.classList.remove('hide'); clearTimeout(hideTimer); hud.classList.add('hide'); mobileControls.classList.add('hide'); mobileActions.classList.add('hide'); panel.classList.add('hide'); panelOpen = false
     setFocus(retryB)
   }
   function hideError() { errorShown = false; errCard.classList.add('hide') }
@@ -389,6 +485,7 @@ export function playerScreen(p: Params): Screen {
     el,
     mount() {
       attachFloatingVideo?.(); attachFloatingVideo = null
+      if (!Platform.isWindows && window.innerWidth <= 900) { document.body.classList.add('mobile-player'); (window as any).__fitVistaarCanvas?.(); Catalog.onChange = updateMobileChannel }
       window.addEventListener('online', resumeOnline)
       if (Platform.isWindows) document.addEventListener('keydown', playerShortcuts, true)
       document.addEventListener('fullscreenchange', updateFullscreenButton)
@@ -399,6 +496,7 @@ export function playerScreen(p: Params): Screen {
     },
     unmount() {
       recording?.stop()
+      if (document.body.classList.contains('mobile-player')) { Catalog.onChange = null; document.body.classList.remove('mobile-player'); (window as any).__fitVistaarCanvas?.() }
       window.removeEventListener('online', resumeOnline)
       document.removeEventListener('keydown', playerShortcuts, true)
       clearTimeout(retryTimer); clearTimeout(bufferingTimer)
