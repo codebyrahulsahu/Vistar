@@ -11,7 +11,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
-import android.widget.HorizontalScrollView
 import android.util.TypedValue
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -31,8 +30,9 @@ class HomeActivity : Activity() {
         private var lastPlayedRow: Int? = null
     }
 
-    private class Section(val box: LinearLayout, val title: TextView, val adapter: StripAdapter, val strip: RecyclerView) { var rowKey = 0 }
+    private class Section(val box: LinearLayout, val title: TextView, val adapter: StripAdapter, val strip: RecyclerView) { var rowKey = 0; var all: List<Channel> = emptyList(); var seeAll: View? = null }
 
+    private val phone get() = portraitMode
     private lateinit var header: Header
     private lateinit var scroll: ScrollView
     private lateinit var backdrop: ArtView
@@ -132,15 +132,26 @@ class HomeActivity : Activity() {
         // ---- rows
         fun section(tiles: Boolean): Section {
             lateinit var sec: Section
-            val adapter = StripAdapter(this, tiles, { play(it, sec) }, { Catalog.toggleFav(it.id); refreshRows(true) })
-            val title = txt("", 30, N.TEXT, 600)
+            val adapter = StripAdapter(this, tiles, { play(it, sec) }, { Catalog.toggleFav(it.id); refreshRows(true) }, mobileHome = phone)
+            val title = if (phone) mobileText("", 15, bold = true) else txt("", 30, N.TEXT, 600)
             val stripView = strip(adapter, if (tiles) 250 else 262)
+            val seeAll = if (phone && tiles) mobileText("See All", 12, N.TEXT2, true).apply {
+                gravity = Gravity.CENTER; minHeight = mobileDp(44); setPadding(mobileDp(8), 0, mobileDp(5), 0)
+                setOnClickListener {
+                    val all = sec.all
+                    if (all.isNotEmpty()) android.app.AlertDialog.Builder(this@HomeActivity).setTitle(sec.title.text)
+                        .setItems(all.map { Catalog.label(it) }.toTypedArray()) { _, i -> play(all[i], sec) }.show()
+                }
+            } else null
             val box = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; noClip()
-                addView(title, LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(96) })
-                addView(stripView, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(12) })
+                if (phone) addView(LinearLayout(context).apply {
+                    gravity = Gravity.CENTER_VERTICAL; setPadding(mobileDp(14), 0, mobileDp(12), 0)
+                    addView(title, LinearLayout.LayoutParams(0, -2, 1f)); seeAll?.let { addView(it) }
+                }) else addView(title, LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(96) })
+                addView(stripView, LinearLayout.LayoutParams(-1, if (phone) mobileDp(104) else -2).apply { topMargin = if (phone) mobileDp(2) else px(12) })
             }
-            sec = Section(box, title, adapter, stripView)
+            sec = Section(box, title, adapter, stripView).apply { this.seeAll = seeAll }
             return sec
         }
         recent = section(false); favs = section(true)
@@ -148,35 +159,15 @@ class HomeActivity : Activity() {
 
         column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; noClip(); setPadding(0, px(218), 0, px(80))
-            addView(FrameLayout(context).apply { noClip(); addView(hero); addView(skeleton); setPadding(px(96), 0, 0, 0) },
+            addView(FrameLayout(context).apply { noClip(); addView(hero); addView(skeleton); if (phone) setPadding(mobileDp(14), 0, mobileDp(14), 0) else setPadding(px(96), 0, 0, 0) },
                 LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(96) })
             listOf(recent, favs).forEach { addView(it.box, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(28) }) }
         }
-        val phone = resources.configuration.screenWidthDp < 600
-        fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
-        val mobileBar = if (phone) LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(N.BG)
-            addView(TextView(context).apply {
-                text = "Vistaar"; setTextColor(N.TEXT); textSize = 22f
-                gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16), 0, dp(16), 0)
-            }, LinearLayout.LayoutParams(-1, dp(44)))
-            addView(HorizontalScrollView(context).apply {
-                isHorizontalScrollBarEnabled = false
-                addView(LinearLayout(context).apply {
-                    setPadding(dp(8), 0, dp(8), 0)
-                    val tabs = listOf("Search" to SearchActivity::class.java) + navTabs() + listOf("YouTube" to YouTubeActivity::class.java, "Settings" to SettingsActivity::class.java)
-                    for ((label, target) in tabs) addView(TextView(context).apply {
-                        text = label; setTextColor(if (target == HomeActivity::class.java) N.TEXT else N.TEXT2)
-                        textSize = 14f; gravity = Gravity.CENTER; setPadding(dp(12), 0, dp(12), 0)
-                        if (target == HomeActivity::class.java) background = rr(N.SEL, dp(22))
-                        setOnClickListener { if (target != HomeActivity::class.java) goTo(target) }
-                    }, LinearLayout.LayoutParams(-2, dp(48)))
-                })
-            }, LinearLayout.LayoutParams(-1, dp(48)))
-        } else null
+        fun dp(value: Int) = mobileDp(value)
+        val mobileBar = if (phone) mobileNav(HomeActivity::class.java) { Catalog.start(true); refresh() } else null
         if (phone) {
-            column.setPadding(0, dp(110), 0, dp(28))
+            column.setPadding(0, dp(14), 0, dp(28))
+            heroName.textSize = 14f; heroNum.textSize = 12f; heroUntil.textSize = 13f
             heroTitle.layoutParams.width = ViewGroup.LayoutParams.MATCH_PARENT
             heroTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32f)
             heroSub.layoutParams.width = ViewGroup.LayoutParams.MATCH_PARENT
@@ -195,6 +186,13 @@ class HomeActivity : Activity() {
                 header.view.alpha = a; header.view.visibility = if (a <= 0f) View.INVISIBLE else View.VISIBLE
             }
         }
+        if (mobileBar != null) {
+            setContentView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK)
+                addView(mobileBar); addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+            })
+            return
+        }
         setContentView(FrameLayout(this).apply {
             setBackgroundColor(N.BG); noClip()
             addView(backdrop, FrameLayout.LayoutParams(-1, -1))
@@ -203,8 +201,7 @@ class HomeActivity : Activity() {
             addView(View(context).apply { background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x8C07080A.toInt(), 0x0007080A, 0x0007080A, N.BG)) },
                 FrameLayout.LayoutParams(-1, -1))
             addView(scroll, FrameLayout.LayoutParams(-1, -1))
-            if (mobileBar != null) addView(mobileBar, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
-            else addView(header.view, header.layoutParams())
+            addView(header.view, header.layoutParams())
         })
     }
 
@@ -272,6 +269,8 @@ class HomeActivity : Activity() {
         catRows.forEachIndexed { i, s ->
             val r = rows.getOrNull(i)
             s.rowKey = r?.first ?: 0
+            s.all = r?.second.orEmpty()
+            s.seeAll?.visibility = if (s.all.isEmpty()) View.GONE else View.VISIBLE
             if (r == null) show(s, "", emptyList()) else show(s, "${GENRES.getValue(r.first)}  ·  ${r.second.size} channels", r.second.take(14))
         }
         heroCh?.let { bindFav(it) }
@@ -285,6 +284,7 @@ class HomeActivity : Activity() {
     private fun homePool() = Catalog.playableChannels().ifEmpty { if (Catalog.scanning) emptyList() else Catalog.freeChannels() }
 
     private fun show(s: Section, title: String, list: List<Channel>) {
+        if (s.rowKey < 0) s.seeAll?.visibility = View.GONE
         s.title.text = title; s.adapter.submit(list); if (forceRows) s.adapter.notifyDataSetChanged() // stars changed
         s.box.visibility = if (list.isEmpty()) View.GONE else View.VISIBLE
     }

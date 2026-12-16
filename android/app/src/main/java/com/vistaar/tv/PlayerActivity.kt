@@ -58,6 +58,12 @@ class PlayerActivity : Activity() {
     private data class Track(val group: TrackGroup, val index: Int, val format: Format)
 
     private lateinit var touchControls: LinearLayout
+    private lateinit var mobileHeader: LinearLayout
+    private lateinit var centerControls: LinearLayout
+    private lateinit var mobileTitle: TextView
+    private lateinit var unlockControl: View
+    private var controlsLocked = false
+    private var touchVisible = true
     private lateinit var playPauseButton: TextView
     private lateinit var playPauseIcon: ImageView
     private lateinit var liveBadgeMobile: TextView
@@ -200,7 +206,7 @@ class PlayerActivity : Activity() {
         if (phone) {
             buildTouchControls()
             pv.setOnClickListener {
-                if (!panelOpen && !errorShown) touchControls.visibility = if (touchControls.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                if (!controlsLocked && !panelOpen && !errorShown) showMobileControls(!touchVisible)
             }
         }
         noAudio = txt("This stream has no audio", 22, N.TEXT, 500).apply {
@@ -210,7 +216,12 @@ class PlayerActivity : Activity() {
             setBackgroundColor(Color.BLACK); noClip()
             addView(pv, FrameLayout.LayoutParams(-1, -1))
             addView(hud, FrameLayout.LayoutParams(-1, -1))
-            if (phone) addView(touchControls, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(dp(8), 0, dp(8), dp(8)) })
+            if (phone) {
+                addView(mobileHeader, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { setMargins(dp(8), dp(8), dp(8), 0) })
+                addView(centerControls, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+                addView(touchControls, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(dp(8), 0, dp(8), dp(8)) })
+                addView(unlockControl, FrameLayout.LayoutParams(dp(82), dp(46), Gravity.BOTTOM or Gravity.START).apply { setMargins(dp(12), 0, 0, dp(12)) })
+            }
             addView(panel, FrameLayout.LayoutParams(if (phone) minOf(dp(330), resources.displayMetrics.widthPixels) else px(600), -1, Gravity.END).apply {
                 setMargins(0, if (phone) dp(12) else px(54), if (phone) 0 else px(96), if (phone) dp(12) else px(54))
             })
@@ -248,14 +259,14 @@ class PlayerActivity : Activity() {
         val playPause = touchButton("Pause", R.drawable.ic_pause) { if (player.playWhenReady) player.pause() else player.play() }
         playPauseIcon = playPause.getChildAt(0) as ImageView
         playPauseButton = playPause.getChildAt(1) as TextView
-        playbackStatus = touchLabel("Playing", 12f).apply { setPadding(dp(10), dp(5), dp(10), dp(5)); background = rr(0xFF237B35.toInt(), dp(20)) }
+        playbackStatus = touchLabel("Playing", 11f).apply { setPadding(dp(6), dp(4), dp(6), dp(4)); background = rr(N.SURFACE, dp(14)) }
         liveBadgeMobile = touchLabel("●  LIVE", 14f).apply { setPadding(dp(6), 0, dp(10), 0) }
         elapsedLabel = touchLabel("00:00", 12f)
         durationLabel = touchLabel("--:--", 12f)
         seekBar = SeekBar(this).apply {
             max = 1000; contentDescription = "Playback position"
-            val blue = ColorStateList.valueOf(0xFF1587FF.toInt())
-            progressTintList = blue; thumbTintList = blue
+            val red = ColorStateList.valueOf(N.LIVE)
+            progressTintList = red; thumbTintList = red
             progressBackgroundTintList = ColorStateList.valueOf(0xFF5D616B.toInt())
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onStartTrackingTouch(bar: SeekBar) { scrubbing = true }
@@ -268,20 +279,62 @@ class PlayerActivity : Activity() {
                 }
             })
         }
-        val actions = mutableListOf(
-            touchButton("−10s", R.drawable.ic_rewind) { seekBy(-10_000) }, playPause,
-            touchButton("+10s", R.drawable.ic_forward) { seekBy(10_000) },
-            touchButton("Go Live", R.drawable.ic_live) { if (replay != null) tune(index) else if (player.isCurrentMediaItemLive) player.seekToDefaultPosition() },
-            touchButton("Quality", R.drawable.ic_quality) { openQuality() },
-            touchButton("Channels", R.drawable.ic_channels) { finish() },
-            touchButton("Fullscreen", R.drawable.ic_fullscreen) { immersive = !immersive; applyFullscreen() },
-        )
-        if (canFloat) actions.add(touchButton("Float", R.drawable.ic_float) { enterFloatingPlayer() })
+        fun glass(radius: Int = 18) = rr(0xC50E1014.toInt(), dp(radius), 0x42FFFFFF, dp(1))
+        fun headerIcon(res: Int, desc: String, run: (View) -> Unit) = ImageView(this).apply {
+            setImageResource(res); setColorFilter(Color.WHITE); val pad = dp(10); setPadding(pad, pad, pad, pad)
+            contentDescription = desc; background = glass(16); isFocusable = true; setOnClickListener { run(it) }
+        }
+        mobileTitle = mobileText("", 14, bold = true).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END }
+        mobileHeader = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; background = glass(); setPadding(dp(5), dp(4), dp(5), dp(4))
+            addView(headerIcon(R.drawable.ic_left, "Back to channels") { finish() }, LinearLayout.LayoutParams(dp(42), dp(42)))
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL; addView(mobileTitle)
+                addView(LinearLayout(context).apply {
+                    gravity = Gravity.CENTER_VERTICAL; addView(BrandMark(context), LinearLayout.LayoutParams(dp(13), dp(13)))
+                    addView(mobileText("Vistaar", 11, N.TEXT2), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(4); marginEnd = dp(7) })
+                    addView(liveBadgeMobile); addView(playbackStatus)
+                })
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8); marginEnd = dp(6) })
+            addView(headerIcon(R.drawable.ic_audio, "Audio") { openAudio() }, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(4) })
+            addView(touchLabel("⋮", 24f).apply {
+                contentDescription = "Playback options"; background = glass(16); isFocusable = true
+                setOnClickListener { anchor ->
+                    android.widget.PopupMenu(this@PlayerActivity, anchor).apply {
+                        menu.add("Quality").setOnMenuItemClickListener { openQuality(); true }
+                        menu.add("Channels").setOnMenuItemClickListener { finish(); true }
+                        if (canFloat) menu.add("Float").setOnMenuItemClickListener { enterFloatingPlayer(); true }
+                        menu.add(if (Catalog.isFav(channels[index].id)) "Favourited" else "Favourite").setOnMenuItemClickListener { Catalog.toggleFav(channels[index].id); updateLabels(); true }
+                        if (channels[index].url.isEmpty()) menu.add("Guide").setOnMenuItemClickListener {
+                            startActivity(Intent(this@PlayerActivity, GuideActivity::class.java).putExtra("id", channels[index].id)); true
+                        }
+                    }.show()
+                }
+            }, LinearLayout.LayoutParams(dp(42), dp(42)))
+        }
+        centerControls = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            val buttons = listOf(touchButton("−10s", R.drawable.ic_rewind) { seekBy(-10_000) }, playPause, touchButton("+10s", R.drawable.ic_forward) { seekBy(10_000) })
+            buttons.forEachIndexed { i, v ->
+                val diameter = if (i == 1) 72 else 58
+                v.background = glass(diameter / 2)
+                addView(v, LinearLayout.LayoutParams(dp(diameter), dp(diameter)).apply { if (i > 0) marginStart = dp(12) })
+            }
+        }
+        val lock = touchButton("Lock", R.drawable.ic_lock) { controlsLocked = true; showMobileControls(false) }
+        unlockControl = mobileText("Unlock", 14, bold = true).apply {
+            gravity = Gravity.CENTER; background = glass(14); visibility = View.GONE
+            setOnClickListener { controlsLocked = false; showMobileControls(true) }
+        }
+        val actions = mutableListOf(lock, touchButton("Go Live", R.drawable.ic_live) { if (replay != null) tune(index) else if (player.isCurrentMediaItemLive) player.seekToDefaultPosition() })
         if (Build.VERSION.SDK_INT >= 29) {
-            recordCard = touchButton("Record", R.drawable.ic_record) { toggleRecording() }.also { actions.add(4, it) }
+            recordCard = touchButton("Record", R.drawable.ic_record) { toggleRecording() }.also {
+                (it.getChildAt(0) as ImageView).setColorFilter(N.LIVE); actions.add(it)
+            }
         }
         actions.add(touchButton("Refresh", R.drawable.ic_refresh) { refreshStream() })
         actions.add(touchButton("Audio", R.drawable.ic_audio) { openAudio() })
+        actions.add(touchButton("Fullscreen", R.drawable.ic_fullscreen) { immersive = !immersive; applyFullscreen() })
         actions.add(touchButton("Fit / Zoom", R.drawable.ic_aspect) { cycleAspect() })
         touchRow = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -299,19 +352,23 @@ class PlayerActivity : Activity() {
         }
         touchControls = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(7), dp(10), dp(5)); elevation = dp(8).toFloat()
-            background = rr(0xDF12141A.toInt(), dp(24), 0x66747B87, dp(1))
-            addView(LinearLayout(context).apply {
-                gravity = Gravity.CENTER_VERTICAL; addView(liveBadgeMobile); addView(playbackStatus)
-            }, LinearLayout.LayoutParams(-1, dp(28)))
-            addView(scroll, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) })
-            addView(View(context).apply { setBackgroundColor(0x557D828D) }, LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(8) })
+            background = glass(22)
             addView(LinearLayout(context).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 addView(elapsedLabel, LinearLayout.LayoutParams(-2, -2)); addView(seekBar, LinearLayout.LayoutParams(0, dp(36), 1f))
                 addView(durationLabel, LinearLayout.LayoutParams(-2, -2))
             })
+            addView(scroll, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(3) })
         }
         updateTouchControls()
+    }
+
+    private fun showMobileControls(show: Boolean, allowUnlock: Boolean = true) {
+        if (!::touchControls.isInitialized) return
+        touchVisible = show
+        val visibility = if (show && !controlsLocked) View.VISIBLE else View.GONE
+        touchControls.visibility = visibility; mobileHeader.visibility = visibility; centerControls.visibility = visibility
+        unlockControl.visibility = if (controlsLocked && allowUnlock) View.VISIBLE else View.GONE
     }
 
     private fun clock(ms: Long): String {
@@ -397,7 +454,7 @@ class PlayerActivity : Activity() {
 
     override fun onPictureInPictureModeChanged(active: Boolean, config: android.content.res.Configuration) {
         super.onPictureInPictureModeChanged(active, config)
-        if (::touchControls.isInitialized) touchControls.visibility = if (active) View.GONE else View.VISIBLE
+        showMobileControls(!active, allowUnlock = !active)
         if (active) { ui.removeCallbacks(hide); hud.visibility = View.GONE; panel.visibility = View.GONE; noAudio.visibility = View.GONE }
     }
 
@@ -418,8 +475,9 @@ class PlayerActivity : Activity() {
         }
         if (playbackStatus.text != status) {
             playbackStatus.text = status
-            playbackStatus.background = rr(if (player.isPlaying) 0xFF237B35.toInt() else 0xFF464A54.toInt(), dp(20))
+            playbackStatus.background = rr(if (player.isPlaying) N.SURFACE else N.SURFACE2, dp(12), N.HAIR, dp(1))
         }
+        mobileTitle.text = "${replay?.title ?: Catalog.label(channels[index])} · ${index + 1}/${channels.size}"
         val badge = if (replay != null) "CATCH-UP" else "●  LIVE"
         liveBadgeMobile.text = android.text.SpannableString(badge).apply {
             if (replay == null) setSpan(android.text.style.ForegroundColorSpan(0xFFFF3946.toInt()), 0, 1, 0)
@@ -429,7 +487,7 @@ class PlayerActivity : Activity() {
             card.visibility = if (replay == null) View.VISIBLE else View.GONE
             card.contentDescription = if (rec) "Stop recording" else "Record live video"
             (card.getChildAt(1) as TextView).text = if (rec) "Stop REC" else "Record"
-            (card.getChildAt(0) as ImageView).setColorFilter(if (rec) 0xFFFF3946.toInt() else Color.WHITE)
+            (card.getChildAt(0) as ImageView).setColorFilter(if (rec) 0xFFFF3946.toInt() else N.LIVE)
         }
         val duration = player.duration
         val canSeek = duration > 0 && player.isCurrentMediaItemSeekable
@@ -543,11 +601,11 @@ class PlayerActivity : Activity() {
     }
 
     private fun showError(t: String, m: String) {
-        errTitle.text = t; errMsg.text = m; errorCard.visibility = View.VISIBLE; if (::touchControls.isInitialized) touchControls.visibility = View.GONE; retryBtn.requestFocus()
+        errTitle.text = t; errMsg.text = m; errorCard.visibility = View.VISIBLE; showMobileControls(false, allowUnlock = false); retryBtn.requestFocus()
         ui.removeCallbacks(hide); hud.visibility = View.GONE; panel.visibility = View.GONE
     }
 
-    private fun hideError() { if (::touchControls.isInitialized && errorCard.visibility == View.VISIBLE) touchControls.visibility = View.VISIBLE; errorCard.visibility = View.GONE }
+    private fun hideError() { if (errorCard.visibility == View.VISIBLE) showMobileControls(true); errorCard.visibility = View.GONE }
 
     // ---------------------------------------------------------------- info hud
 
@@ -595,6 +653,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun reveal(sticky: Boolean) {
+        if (phone) return // mobile uses the dedicated overlay; do not double-paint the TV HUD
         ui.removeCallbacks(hide); ui.removeCallbacks(tick)
         hud.animate().cancel(); hud.alpha = 1f; hud.visibility = View.VISIBLE
         ui.postDelayed(tick, 15_000)
@@ -866,6 +925,7 @@ class PlayerActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         when {
+            controlsLocked -> { controlsLocked = false; showMobileControls(true) }
             panelOpen -> closePanel()
             errorShown -> finish()
             barVisible -> { ui.removeCallbacks(hide); hud.visibility = View.GONE }

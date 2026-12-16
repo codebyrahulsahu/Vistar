@@ -29,6 +29,11 @@ open class FreeTvActivity : Activity() {
     /** Key of the viewer's saved category order, or null when the categories are fixed (HD and Favourites). */
     protected open val orderKey: String? = "free"
 
+    private val mobile get() = portraitMode
+    private fun size(tv: Int, dp: Int) = if (mobile) mobileDp(dp) else px(tv)
+    private fun text(tv: Int, sp: Int, color: Int = N.TEXT, weight: Int = 400): TextView =
+        if (mobile) mobileText("", sp, color, weight >= 500) else txt("", tv, color, weight)
+
     private data class Cat(val name: String?, val count: Int) // name null = all
 
     private lateinit var header: Header
@@ -58,37 +63,48 @@ open class FreeTvActivity : Activity() {
         header = Header(this, this::class.java)
         backdrop = ArtView(this).apply { alpha = 0.28f }
 
-        catList = RecyclerView(this).apply { layoutManager = LinearLayoutManager(context); adapter = CatAdapter(); itemAnimator = null; noClip(); setPadding(px(8), px(4), px(8), px(4)) }
+        catList = RecyclerView(this).apply { layoutManager = LinearLayoutManager(context, if (mobile) RecyclerView.HORIZONTAL else RecyclerView.VERTICAL, false); adapter = CatAdapter(); itemAnimator = null; noClip(); setPadding(px(8), px(4), px(8), px(4)) }
         chList = RecyclerView(this).apply { layoutManager = LinearLayoutManager(context); adapter = ChAdapter(); itemAnimator = null; noClip(); setPadding(px(8), px(8), px(8), px(40)) }
-        empty = txt("", 24, N.MUTED).apply { visibility = View.GONE; maxWidth = px(640); setLineSpacing(0f, 1.3f) }
+        empty = text(24, 14, N.MUTED).apply { visibility = View.GONE; maxWidth = if (mobile) resources.displayMetrics.widthPixels - mobileDp(28) else px(640); setLineSpacing(0f, 1.3f) }
 
-        pArt = ArtView(this); pLogo = LogoBox(this, 64, 14)
-        pCat = txt("", 18, N.TEXT2); pMeta = txt("", 20, N.MUTED); pTitle = txt("", 40, N.TEXT, 600).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
-        pSub = txt("", 20, N.MUTED); pNote = txt("", 22, N.TEXT2).apply { maxLines = 3; setLineSpacing(0f, 1.3f) }
+        pArt = ArtView(this); pLogo = LogoBox(this, size(64, 36), size(14, 7))
+        pCat = text(18, 12, N.TEXT2); pMeta = text(20, 12, N.MUTED); pTitle = text(40, 18, N.TEXT, 600).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
+        pSub = text(20, 12, N.MUTED); pNote = text(22, 12, N.TEXT2).apply { maxLines = 3; setLineSpacing(0f, 1.3f) }
         val watchBtn = LinearLayout(this).apply {
             gravity = Gravity.CENTER; focusSkin(px(14), N.FILL, 1.04f); setPadding(px(28), 0, px(28), 0)
             addView(icon(R.drawable.ic_play, 22, N.TEXT, "p"), LinearLayout.LayoutParams(px(22), px(22)))
-            addView(txt("Watch", 22, N.TEXT, 500, tag = "p"), LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(12) })
+            addView(if (mobile) mobileText("Watch", 14, bold = true) else txt("Watch", 22, N.TEXT, 500, tag = "p"), LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(12) })
             setOnClickListener { previewCh?.let { play(it) } }
         }
         val artBox = FrameLayout(this).apply {
             clipRound(px(24))
             addView(pArt, FrameLayout.LayoutParams(-1, -1))
             addView(pp.view, FrameLayout.LayoutParams(-1, -1))
-            addView(View(context).apply { background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x0007080A, 0xBF07080A.toInt())) }, FrameLayout.LayoutParams(-1, -1))
-            addView(liveBadge(), FrameLayout.LayoutParams(-2, -2).apply { setMargins(px(20), px(20), 0, 0) })
-            addView(pLogo, FrameLayout.LayoutParams(px(64), px(64), Gravity.BOTTOM).apply { setMargins(px(20), 0, 0, px(20)) })
+            if (!mobile) addView(View(context).apply { background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x0007080A, 0xBF07080A.toInt())) }, FrameLayout.LayoutParams(-1, -1))
+            addView(if (mobile) mobileBadge() else liveBadge(), FrameLayout.LayoutParams(-2, -2).apply { setMargins(px(20), px(20), 0, 0) })
+            addView(pLogo, FrameLayout.LayoutParams(size(64, 36), size(64, 36), Gravity.BOTTOM).apply { setMargins(px(20), 0, 0, px(20)) })
             addView(pCat, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, px(20), px(24)) })
         }
         val aside = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(artBox, LinearLayout.LayoutParams(-1, px(356)))
+            addView(artBox, LinearLayout.LayoutParams(-1, if (mobile) ((resources.displayMetrics.widthPixels - mobileDp(24)) * 9 / 16).coerceAtMost(mobileDp(200)) else px(356)))
             addView(pSub, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(24) })
             addView(pTitle, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
             addView(pMeta, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(8) })
             addView(pNote, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(20) })
-            addView(LinearLayout(context).apply { noClip(); addView(watchBtn, LinearLayout.LayoutParams(-2, px(60))) }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(24) })
-            addView(txt("OK to watch  ·  Hold OK to favourite  ·  ◀ categories", 18, N.DIM), LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(20) })
+            addView(LinearLayout(context).apply { noClip(); addView(watchBtn, LinearLayout.LayoutParams(-2, size(60, 44))) }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(24) })
+            if (!mobile) addView(txt("OK to watch  ·  Hold OK to favourite  ·  ◀ categories", 18, N.DIM), LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(20) })
+        }
+        if (mobile) {
+            val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
+            root.addView(mobileNav(this::class.java) { Catalog.start(true); refresh() })
+            root.addView(catList, LinearLayout.LayoutParams(-1, mobileDp(49)))
+            root.addView(aside, LinearLayout.LayoutParams(-1, -2).apply { setMargins(mobileDp(12), mobileDp(4), mobileDp(12), mobileDp(6)) })
+            root.addView(FrameLayout(this).apply {
+                addView(chList, FrameLayout.LayoutParams(-1, -1)); addView(empty, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+            }, LinearLayout.LayoutParams(-1, 0, 1f))
+            setContentView(root)
+            return
         }
         val body = LinearLayout(this).apply {
             noClip()
@@ -147,7 +163,7 @@ open class FreeTvActivity : Activity() {
 
     /** Hold OK on a category to move it with Up/Down. */
     private val mover by lazy {
-        Mover(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, 1, { cats.size }, { f, t -> moveCat(f, t) }, { p -> catList.adapter?.notifyItemChanged(p) },
+        Mover(if (mobile) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_UP, if (mobile) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_DOWN, 1, { cats.size }, { f, t -> moveCat(f, t) }, { p -> catList.adapter?.notifyItemChanged(p) },
             px(14), { catList.findViewHolderForAdapterPosition(it)?.itemView })
     }
     private fun moveCat(from: Int, to: Int) {
@@ -194,10 +210,10 @@ open class FreeTvActivity : Activity() {
         override fun onCreateViewHolder(parent: ViewGroup, t: Int): RecyclerView.ViewHolder {
             val c = this@FreeTvActivity
             val row = LinearLayout(c).apply {
-                gravity = Gravity.CENTER_VERTICAL; setPadding(px(20), 0, px(20), 0)
-                layoutParams = RecyclerView.LayoutParams(-1, px(64)).apply { bottomMargin = px(6) }
-                addView(txt("", 22, N.TEXT, 500).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, -2, 1f))
-                addView(txt("", 18, N.DIM, mono = true))
+                gravity = Gravity.CENTER_VERTICAL; setPadding(size(20, 10), 0, size(20, 10), 0)
+                layoutParams = RecyclerView.LayoutParams(if (mobile) -2 else -1, size(64, 42)).apply { bottomMargin = px(6); if (mobile) marginEnd = mobileDp(6) }
+                addView(text(22, 13, N.TEXT, 500).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(if (mobile) -2 else 0, -2, if (mobile) 0f else 1f))
+                addView(text(18, 11, N.MUTED), LinearLayout.LayoutParams(-2, -2).apply { if (mobile) marginStart = mobileDp(6) })
                 isFocusable = true; isClickable = true
                 setOnFocusChangeListener { v, f ->
                     val c = v.tag as? Cat ?: return@setOnFocusChangeListener
@@ -225,22 +241,22 @@ open class FreeTvActivity : Activity() {
         override fun getItemCount() = channels.size
         override fun onCreateViewHolder(parent: ViewGroup, t: Int): RecyclerView.ViewHolder {
             val c = this@FreeTvActivity
-            val num = c.txt("", 22, N.MUTED, mono = true, tag = "s")
-            val logo = LogoBox(c, 56, 12)
-            val name = c.txt("", 22, N.TEXT, 600, tag = "p").apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
-            val sub = c.txt("", 20, N.MUTED, tag = "s").apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+            val num = text(22, 12, N.MUTED).apply { tag = "s" }
+            val logo = LogoBox(c, size(56, 37), size(12, 8))
+            val name = text(22, 14, N.TEXT, 600).apply { tag = "p" }.apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+            val sub = text(20, 12, N.MUTED).apply { tag = "s" }.apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
             val star = c.icon(R.drawable.ic_star, 22, N.ACCENT, "a")
             val row = LinearLayout(c).apply {
-                gravity = Gravity.CENTER_VERTICAL; setPadding(px(24), 0, px(24), 0); focusSkin(px(16), Color.TRANSPARENT, 1.03f)
-                layoutParams = RecyclerView.LayoutParams(-1, px(96)).apply { bottomMargin = px(8) }
-                addView(num, LinearLayout.LayoutParams(px(56), -2))
-                addView(logo, LinearLayout.LayoutParams(px(56), px(56)).apply { marginEnd = px(20) })
+                gravity = Gravity.CENTER_VERTICAL; setPadding(size(24, 9), 0, size(24, 9), 0); focusSkin(size(16, 11), if (mobile) N.SURFACE else Color.TRANSPARENT, if (mobile) 1f else 1.03f)
+                layoutParams = RecyclerView.LayoutParams(-1, size(96, 58)).apply { bottomMargin = size(8, 5) }
+                addView(num, LinearLayout.LayoutParams(size(56, 32), -2))
+                addView(logo, LinearLayout.LayoutParams(size(56, 37), size(56, 37)).apply { marginEnd = size(20, 9) })
                 addView(LinearLayout(c).apply {
                     orientation = LinearLayout.VERTICAL
                     addView(LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL; addView(name, LinearLayout.LayoutParams(0, -2, 1f)); addView(star, LinearLayout.LayoutParams(px(22), px(22)).apply { marginStart = px(10) }) })
                     addView(sub, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(4) })
                 }, LinearLayout.LayoutParams(0, -2, 1f))
-                addView(liveBadge())
+                addView(if (mobile) mobileBadge() else liveBadge())
             }
             val refs = arrayOf<Any?>(num, logo, name, sub, star, null) // [5] = channel currently bound
             row.tag = refs

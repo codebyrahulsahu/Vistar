@@ -339,7 +339,7 @@ class LogoTile(private val ctx: Context, private val w: Int = 260, private val h
 /** Horizontal strip adapter for either card kind. Keeps Left/Right inside the row even while a key is held. */
 class StripAdapter(
     private val ctx: Context, private val tiles: Boolean,
-    private val onClick: (Channel) -> Unit, private val onLong: (Channel) -> Unit
+    private val onClick: (Channel) -> Unit, private val onLong: (Channel) -> Unit, private val mobileHome: Boolean = false
 ) : RecyclerView.Adapter<StripAdapter.VH>() {
     class VH(val v: View, val bind: (Channel) -> Unit) : RecyclerView.ViewHolder(v)
     var items: List<Channel> = emptyList(); private set
@@ -348,8 +348,24 @@ class StripAdapter(
     override fun getItemCount() = items.size
 
     override fun onCreateViewHolder(parent: ViewGroup, t: Int): VH =
-        if (tiles) LogoTile(ctx).let { VH(it.view) { ch -> it.bind(ch) } }
+        if (mobileHome) mobileTile() else if (tiles) LogoTile(ctx).let { VH(it.view) { ch -> it.bind(ch) } }
         else LiveCard(ctx, ctx.px(400), ctx.px(225)).let { VH(it.view) { ch -> it.bind(ch) } }
+
+    private fun mobileTile(): VH {
+        val w = ctx.mobileDp(if (tiles) 106 else 136)
+        val name = ctx.mobileText("", 12, bold = true).apply { isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END }
+        val logo = LogoBox(ctx, ctx.mobileDp(48), ctx.mobileDp(8), N.SURFACE)
+        val box = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL; focusSkin(ctx.mobileDp(10), N.SURFACE, 1f)
+            setPadding(ctx.mobileDp(7), ctx.mobileDp(5), ctx.mobileDp(7), ctx.mobileDp(5))
+            addView(FrameLayout(ctx).apply {
+                addView(logo, FrameLayout.LayoutParams(-1, -1)); if (!tiles) addView(ctx.mobileBadge(), FrameLayout.LayoutParams(-2, -2))
+            }, LinearLayout.LayoutParams(-1, ctx.mobileDp(60)))
+            addView(name, LinearLayout.LayoutParams(-1, -2))
+            layoutParams = RecyclerView.LayoutParams(w, -2).apply { marginEnd = ctx.mobileDp(6) }
+        }
+        return VH(box) { c -> name.text = Catalog.label(c); logo.bind(c) }
+    }
 
     override fun onBindViewHolder(h: VH, p: Int) {
         val ch = items[p]; h.bind(ch)

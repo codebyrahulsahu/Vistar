@@ -26,6 +26,31 @@ class DisclaimerActivity : Activity() {
         Store.init(this)
         val view = intent.getBooleanExtra("view", false)
 
+        if (portraitMode) {
+            val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(android.graphics.Color.BLACK) }
+            root.addView(mobileBrand(), LinearLayout.LayoutParams(-1, mobileDp(60)))
+            root.addView(android.widget.ScrollView(this).apply {
+                isFillViewport = true; setPadding(mobileDp(16), mobileDp(12), mobileDp(16), mobileDp(20))
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(mobileText("DISCLAIMER", 12, N.MUTED, true))
+                    addView(mobileText("Before you start", 29, bold = true), LinearLayout.LayoutParams(-1, -2).apply { topMargin = mobileDp(8) })
+                    addView(mobileText(TEXT, 16, N.TEXT2).apply {
+                        setLineSpacing(0f, 1.25f); setPadding(mobileDp(16), mobileDp(16), mobileDp(16), mobileDp(16))
+                        background = rr(N.SURFACE, mobileDp(16), N.HAIR, mobileDp(1))
+                    }, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, mobileDp(16), 0, mobileDp(16)) })
+                    addView(mobileText(if (view) "Close" else "Accept and continue", 16, N.INK, true).apply {
+                        gravity = Gravity.CENTER; background = rr(N.TEXT, mobileDp(12)); isFocusable = true
+                        setOnClickListener { if (view) finish() else accepted() }
+                    }, LinearLayout.LayoutParams(-1, mobileDp(50)))
+                    if (!view) addView(mobileText("Exit", 15, N.TEXT, true).apply {
+                        gravity = Gravity.CENTER; background = rr(N.SURFACE, mobileDp(12)); isFocusable = true; setOnClickListener { finishAffinity() }
+                    }, LinearLayout.LayoutParams(-1, mobileDp(46)).apply { topMargin = mobileDp(8) })
+                })
+            }, LinearLayout.LayoutParams(-1, 0, 1f))
+            setContentView(root)
+            return
+        }
         val accept = LinearLayout(this).apply {
             gravity = Gravity.CENTER; focusSkin(px(16), N.TEXT, 1.04f); setPadding(px(44), 0, px(44), 0)
             addView(txt(if (view) "Close" else "Accept and continue", 26, N.INK, 600))
