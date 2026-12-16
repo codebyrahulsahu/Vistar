@@ -89,6 +89,7 @@ class PlayerActivity : Activity() {
     private lateinit var detailTitle: TextView
     private lateinit var detailMeta: TextView
     private lateinit var detailDescription: TextView
+    private lateinit var browseChannelList: LinearLayout
     private lateinit var audioShortcut: View
     private var qualityPopup: android.widget.PopupWindow? = null
     private val phone get() = resources.configuration.smallestScreenWidthDp < 600
@@ -380,10 +381,6 @@ class PlayerActivity : Activity() {
         detailMeta = mobileText("", 14, N.TEXT2)
         detailDescription = mobileText("", 15, N.TEXT2)
         portraitDetails = android.widget.ScrollView(this).apply {
-            val others = channels.filter { it.id != channels[index].id }
-            val current = channels[index]
-            val related = others.filter { it.name.startsWith("DD ", true) && current.name.startsWith("DD ", true) } + others.filter { it.cat == current.cat && it.id > 0 }
-            val suggestions = (related + others).distinctBy { it.id }.take(20)
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(16), dp(16), dp(20))
                 addView(LinearLayout(context).apply {
@@ -394,19 +391,12 @@ class PlayerActivity : Activity() {
                 addView(mobileText("Browse Channels", 19, bold = true), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(24) })
                 addView(HorizontalScrollView(context).apply {
                     isHorizontalScrollBarEnabled = false
-                    addView(LinearLayout(context).apply {
-                        suggestions.forEach { ch ->
-                            addView(LinearLayout(context).apply {
-                                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; background = rr(N.SURFACE, dp(10)); isFocusable = true
-                                addView(LogoBox(context, 120, 20, N.SURFACE).apply { bind(ch) }, LinearLayout.LayoutParams(dp(90), dp(64)))
-                                addView(mobileText(Catalog.label(ch), 12, bold = true).apply { gravity = Gravity.CENTER; maxLines = 2 })
-                                setOnClickListener { tune(channels.indexOfFirst { it.id == ch.id }) }
-                            }, LinearLayout.LayoutParams(dp(112), dp(100)).apply { marginEnd = dp(8) })
-                        }
-                    })
+                    browseChannelList = LinearLayout(context)
+                    addView(browseChannelList)
                 }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9) })
             })
         }
+        refreshBrowseChannels()
         return LinearLayout(this).apply {
             phoneRoot = this; orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK)
             setOnApplyWindowInsetsListener { _, insets ->
@@ -420,6 +410,19 @@ class PlayerActivity : Activity() {
                 insets
             }
             addView(videoStage); addView(portraitControls); addView(portraitDetails, LinearLayout.LayoutParams(-1, 0, 1f))
+        }
+    }
+
+    private fun refreshBrowseChannels() {
+        if (!::browseChannelList.isInitialized) return
+        browseChannelList.removeAllViews()
+        browseChannels(channels, channels[index], Free.cats, GENRES).forEach { ch ->
+            browseChannelList.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; background = rr(N.SURFACE, dp(10)); isFocusable = true
+                addView(LogoBox(context, 120, 20, N.SURFACE).apply { bind(ch) }, LinearLayout.LayoutParams(dp(90), dp(64)))
+                addView(mobileText(Catalog.label(ch), 12, bold = true).apply { gravity = Gravity.CENTER; maxLines = 2 })
+                setOnClickListener { tune(channels.indexOfFirst { it.id == ch.id }) }
+            }, LinearLayout.LayoutParams(dp(112), dp(100)).apply { marginEnd = dp(8) })
         }
     }
 
@@ -1039,6 +1042,7 @@ class PlayerActivity : Activity() {
         stopVideoRecording()
         ui.removeCallbacks(audioCheck); noAudio.visibility = View.GONE
         index = (i + channels.size) % channels.size
+        refreshBrowseChannels()
         val ch = channels[index]; val g = ++gen
         if (ch.id != lastId) {
             retries = 0
