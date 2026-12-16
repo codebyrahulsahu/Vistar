@@ -98,7 +98,7 @@ class PlayerActivity : Activity() {
     private lateinit var detailMeta: TextView
     private lateinit var detailDescription: TextView
     private lateinit var audioShortcut: View
-    private lateinit var refreshShortcut: View
+    private lateinit var refreshShortcut: LinearLayout
     private var qualityPopup: android.widget.PopupWindow? = null
     private val phone get() = resources.configuration.smallestScreenWidthDp < 600
     private val canFloat get() = Build.VERSION.SDK_INT >= 26 && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
@@ -367,7 +367,7 @@ class PlayerActivity : Activity() {
                 if (portrait && card === refreshShortcut) continue
                 val liveAction = card === goLive || card === recordCard
                 val row = if (portrait && liveAction) liveRow else touchRow
-                (card as LinearLayout).getChildAt(1).visibility = if (!portrait || liveAction) View.VISIBLE else View.GONE
+                card.getChildAt(1).visibility = if (!portrait || liveAction) View.VISIBLE else View.GONE
                 val height = dp(if (portrait) 44 else 60)
                 val params = if (portrait && liveAction) LinearLayout.LayoutParams(dp(60), height) else LinearLayout.LayoutParams(0, height, 1f)
                 params.marginEnd = dp(4)
