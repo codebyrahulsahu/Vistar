@@ -1,3 +1,4 @@
+import { rewindTarget } from '../rewind'
 import { Catalog } from '../catalog'
 import { clear, h, icon } from '../dom'
 import { focused, focusFirst, setFocus } from '../nav/focus'
@@ -57,13 +58,26 @@ export function playerScreen(p: Params): Screen {
   })
   const watchLiveB = ctl('play', 'Watch Live', () => tune(index))
   const controls = h('div', { class: 'ctl' }, favB, qualB, audB, aspB, guideB, watchLiveB)
+  const seekNotice = h('span', { class: 'seek-notice', role: 'status' })
+  const rewindB = ctl('left', 'Back 10 seconds', () => {
+    const target = rewindTarget(video.currentTime, video.seekable)
+    seekNotice.textContent = ''
+    if (target === null) seekNotice.textContent = 'No earlier buffered video available.'
+    else {
+      try { video.currentTime = target }
+      catch { seekNotice.textContent = 'This stream cannot rewind right now.' }
+    }
+    bump()
+  })
+  video.addEventListener('loadstart', () => { seekNotice.textContent = '' })
+  const seekControls = h('div', { class: 'ctl seek-controls' }, rewindB, seekNotice)
   const live = liveBadge()
   const hud = h('div', { class: 'hud hide' },
     h('div', { class: 'grad' }),
     h('div', { class: 'btn small close', f: true, onclick: () => leave() }, icon('left', 22), 'Back to channels'),
     h('div', { class: 'info' },
       h('div', { class: 'ch' }, logoSlot, h('div', null, chName, chNum), star),
-      ptitle, h('div', { class: 'pmeta' }, live, pmeta), timeRow, controls,
+      ptitle, h('div', { class: 'pmeta' }, live, pmeta), timeRow, seekControls, controls,
       h('div', { class: 'tip' }, '▲ ▼ show the guide, then change channel   ·   OK controls   ·   Back to leave')))
 
   // ---- panel + error

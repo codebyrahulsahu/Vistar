@@ -42,6 +42,9 @@ function buildSidebar(): HTMLElement {
   const el = h('div', { class: 'sidebar' },
     h('div', { class: 'sb-brand' }, brandMark(32), 'Vistaar'),
     navBox, pinLabel, pinBox,
+    (window as any).vistaarDesktop && h('button', { class: 'sb-settings sb-downloads', type: 'button',
+      onclick: () => (window as any).vistaarDesktop.openYouTube().catch(() => menu(
+        h('h3', null, 'Could not open YouTube in your browser'), [{ label: 'Close', act: () => {} }])) }, 'YouTube ↗'),
     h('button', { class: 'sb-settings sb-downloads', type: 'button', onclick: () => menu(
       h('div', null, h('h3', null, 'Downloads'), h('p', null, 'Offline downloads are not available. This app plays live TV and provider-supported catch-up online.')),
       [{ label: 'Close', act: () => {} }]) }, 'Downloads'),

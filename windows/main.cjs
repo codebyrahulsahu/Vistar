@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain } = require('electron')
+const { app, BrowserWindow, ipcMain, shell } = require('electron')
 const { join } = require('node:path')
 const { pathToFileURL } = require('node:url')
 const relay = require('./relay.cjs')
@@ -14,6 +14,10 @@ app.whenReady().then(() => {
   win.webContents.on('will-navigate', event => event.preventDefault())
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
+  ipcMain.handle('open-youtube', event => {
+    if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame || event.senderFrame.url !== trustedURL) throw new Error('Untrusted YouTube caller')
+    return shell.openExternal('https://www.youtube.com/')
+  })
   for (const method of ['fetchBytes', 'postBytes']) {
     ipcMain.handle(`relay:${method}`, (event, payload) => {
       if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame || event.senderFrame.url !== trustedURL) throw new Error('Untrusted relay caller')

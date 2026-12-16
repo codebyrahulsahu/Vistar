@@ -259,3 +259,6 @@ body.desktop .sb-downloads{background:transparent;border:0;text-align:left;font-
 .desktop-search-content{padding:150px 96px 70px}
 .desktop-search-input{width:min(100%,850px);height:72px;padding:0 24px;margin-bottom:12px}
 .desktop-search-content .gridin{max-width:100%}
+
+.hud .seek-controls{gap:12px}
+.hud .seek-notice{font-size:22px;color:var(--text2)}
