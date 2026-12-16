@@ -22,3 +22,7 @@ npm.cmd run build:windows
 ```
 
 The result is `artifacts/Vistaar-Setup-Windows-x64.exe`. The packaging step downloads the Windows Electron runtime and packaging tools, so it needs internet access. Launch the EXE on Windows 10 x64 and try a Free TV channel to verify playback on your machine.
+
+## Android mobile APK
+
+The `android/` app is based on the upstream Android source at `5fb376041cd8f5bdea7209ba0c0fbad9e13b3c33`, with a phone-friendly Home screen. It uses a separate package ID (`com.vistaar.mobile`) and installs alongside the upstream TV APK. Requires Android 6.0 or newer. To build with JDK 17 and Android SDK 34: `cd android && ./gradlew :app:assembleDebug`. Windows-only features are not included.

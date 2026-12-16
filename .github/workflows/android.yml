@@ -1,0 +1,46 @@
+name: Android APK
+on:
+  workflow_dispatch:
+  push:
+    branches: ['arena/07d56662-vistar']
+    paths: ['android/**', '.github/workflows/android.yml']
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Build and test Android
+        working-directory: android
+        run: |
+          set -o pipefail
+          if ! bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug 2>&1 | tee "$RUNNER_TEMP/gradle.log"; then
+            grep -E '^e: |^error:|^Caused by:|^FAILURE:|^Execution failed' "$RUNNER_TEMP/gradle.log" | tail -25 | while IFS= read -r line; do
+              printf '::error::%s\n' "$line"
+            done
+            exit 1
+          fi
+      - name: Verify APK signature and package
+        run: |
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/apksigner" verify "$apk"
+          "$tools/aapt" dump badging "$apk" | grep "name='com.vistaar.mobile'"
+          cp "$apk" Vistaar-Mobile.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Vistaar-Mobile
+          path: Vistaar-Mobile.apk
+      - name: Publish direct download
+        if: github.ref == 'refs/heads/arena/07d56662-vistar'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view v0.5-mobile.14 >/dev/null 2>&1; then exit 0; fi
+          gh release create v0.5-mobile.14 Vistaar-Mobile.apk --target "$GITHUB_SHA" --title 'Vistaar Mobile for Android' --notes 'Debug-signed Android 6.0+ APK. Finalized portrait and landscape glass player controls. Physical-device playback is not verified.' --latest=false
