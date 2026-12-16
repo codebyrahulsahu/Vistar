@@ -354,7 +354,7 @@ class StripAdapter(
     private fun mobileTile(): VH {
         val w = ctx.mobileDp(if (tiles) 106 else 136)
         val name = ctx.mobileText("", 12, bold = true).apply { isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END }
-        val logo = LogoBox(ctx, ctx.mobileDp(48), ctx.mobileDp(8), N.SURFACE)
+        val logo = LogoBox(ctx, 140, 24, N.SURFACE)
         val box = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL; focusSkin(ctx.mobileDp(10), N.SURFACE, 1f)
             setPadding(ctx.mobileDp(7), ctx.mobileDp(5), ctx.mobileDp(7), ctx.mobileDp(5))

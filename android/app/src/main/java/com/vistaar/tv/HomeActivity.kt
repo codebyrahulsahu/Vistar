@@ -103,7 +103,7 @@ class HomeActivity : Activity() {
             addView(heroSub, LinearLayout.LayoutParams(px(900), -2).apply { topMargin = px(8) })
             addView(LinearLayout(context).apply {
                 gravity = Gravity.CENTER_VERTICAL
-                addView(liveBadge()); addView(heroUntil, LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(16) })
+                addView(if (phone) mobileBadge() else liveBadge()); addView(heroUntil, LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(16) })
             }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(22) })
             addView(heroDesc, LinearLayout.LayoutParams(px(760), -2).apply { topMargin = px(22) })
             addView(LinearLayout(context).apply {
@@ -292,13 +292,15 @@ class HomeActivity : Activity() {
     private fun bindFav(ch: Channel) {
         val fav = Catalog.isFav(ch.id)
         favIcon.setImageResource(if (fav) R.drawable.ic_star else R.drawable.ic_star_outline)
-        favIcon.tag = if (fav) "a" else "p"; favIcon.setColorFilter(if (fav) N.ACCENT else N.TEXT)
+        favIcon.tag = if (fav) "a" else "p"; favIcon.setColorFilter(if (fav) (if (phone) N.LIVE else N.ACCENT) else N.TEXT)
     }
 
     private fun bindHero(ch: Channel) {
         backdrop.setStyle(ch.id.toInt()); heroLogo.bind(ch)
         heroName.text = Catalog.label(ch); heroNum.text = Catalog.numberOf(ch.id).toString()
-        heroTitle.text = Catalog.label(ch); heroSub.text = langName(ch.lang) + if (ch.hd) " · HD" else ""
+        heroTitle.text = Catalog.label(ch); val category = if (ch.id < 0) Free.catName(ch.lang) else GENRES[ch.cat] ?: langName(ch.lang)
+        val metadata = (if (phone) category else langName(ch.lang)) + if (ch.hd) " · HD" else ""
+        heroSub.text = metadata
         heroUntil.text = "Live now"; heroDesc.text = ""; heroStart.text = ""; heroEnd.text = ""; heroBar.progress = 0f
         val noGuide = ch.id < 0 && Catalog.twinOf(ch.id) == null // a free channel with no Jio twin has nothing to show
         if (noGuide) heroDesc.text = "Free channel: it has no programme guide."
@@ -308,7 +310,7 @@ class HomeActivity : Activity() {
             if (heroCh?.id != ch.id) return@load
             val p = Epg.now(list) ?: return@load
             heroTitle.text = p.title
-            heroSub.text = Epg.next(list)?.let { "Up next: ${it.title} at ${fmt(it.start)}" } ?: (langName(ch.lang) + if (ch.hd) " · HD" else "")
+            heroSub.text = if (phone) metadata else Epg.next(list)?.let { "Up next: ${it.title} at ${fmt(it.start)}" } ?: metadata
             val left = ((p.end - System.currentTimeMillis()) / 60_000).toInt().coerceAtLeast(0)
             heroUntil.text = "Until ${fmt(p.end)}  ·  $left min left"
             heroDesc.text = p.desc; heroStart.text = fmt(p.start); heroEnd.text = fmt(p.end)
