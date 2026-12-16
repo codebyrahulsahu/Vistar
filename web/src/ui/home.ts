@@ -29,7 +29,7 @@ export function homeScreen(p?: { focusId?: string | number; focusRow?: number })
   const col = h('div', Platform.isWindows ? { class: 'hcol' } : { class: 'hcol', style: { paddingTop: '0' } }, hero, rows)
   const scroll = h('div', { class: 'hscroll' }, col)
   const loading = h('div', { class: 'empty', style: { left: '96px', top: '260px', fontSize: '28px' } }, 'Loading your channels…')
-  const el = h('div', { class: 'screen' }, backdrop, shade1, shade2, scroll, loading, header.el)
+  const el = h('div', { class: Platform.isWindows ? 'screen desktop-home' : 'screen' }, backdrop, shade1, shade2, scroll, loading, header.el)
 
   const frac = (s: number, e: number) => Math.max(0, Math.min(1, (Date.now() - s) / Math.max(1, e - s)))
   const homePool = (): Channel[] => { const p = Catalog.playableChannels(); return p.length ? p : Catalog.scanning ? [] : Catalog.freeChannels() }
@@ -67,7 +67,15 @@ export function homeScreen(p?: { focusId?: string | number; focusRow?: number })
     if (!list.length) return null
     const st = h('div', { class: 'strip' })
     list.forEach((c) => {
-      const cd = card(c, c.url ? Free.catName(c.lang) : langName(c.lang), () => play(c, rowKey), () => { Catalog.toggleFav(c.id); sig = ''; render() }, tall)
+      const sub = (c.url ? Free.catName(c.lang) : langName(c.lang)) + (Platform.isWindows && c.hd ? ' · HD' : '')
+      const open = () => play(c, rowKey)
+      const fav = () => { Catalog.toggleFav(c.id); sig = ''; render() }
+      const cd = Platform.isWindows && rowKey !== RECENT
+        ? h('div', { class: 'home-channel card', f: true, 'data-id': c.id, onclick: open, onvhold: fav },
+          h('div', { class: 'home-channel-art' }, logoBox(c, 128), Catalog.isFav(c.id) && h('span', { class: 'star' }, icon('star', 24))),
+          h('div', { class: 'home-channel-title', title: Catalog.label(c) }, Catalog.label(c)),
+          h('div', { class: 'home-channel-meta' }, sub))
+        : card(c, sub, open, fav, tall)
       cd.addEventListener('vfocus', () => reveal(cd, st))
       st.appendChild(cd)
     })
@@ -113,7 +121,7 @@ export function homeScreen(p?: { focusId?: string | number; focusRow?: number })
   return {
     el,
     mount() {
-      if (Platform.isWindows) window.addEventListener('scroll', () => setHeader(window.scrollY > 4))
+
       Catalog.onChange = render; Catalog.start(false); render()
       // the channel may also sit in "Recently watched" (it was just played), so look in its own row first or that
       // would always win just by being searched first

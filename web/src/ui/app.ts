@@ -35,6 +35,26 @@ const HAS_OWN_BACK = new Set<Name>(['home', 'player', 'jiotv', 'freetv', 'hd', '
 const SIDEBAR_SCREENS = new Set<Name>(['home', 'jiotv', 'freetv', 'hd', 'favs', 'guide', 'search', 'settings', 'playlist'])
 const SIDEBAR_ICON: { [n: string]: string } = { home: 'home', jiotv: 'tv', freetv: 'tv', hd: 'tv', guide: 'guide', favs: 'star' }
 
+function youtubeButton(className: string, home = false): HTMLElement | null {
+  const desktop = (window as any).vistaarDesktop
+  if (!desktop) return null
+  return h('button', { class: className, type: 'button', f: true, 'data-youtube': '', 'aria-pressed': 'false',
+    onclick: async (event: Event) => {
+      const button = event.currentTarget as HTMLButtonElement
+      const open = button.getAttribute('aria-pressed') === 'true'
+      if (!open && home) window.scrollTo(0, 0)
+      button.setAttribute('aria-pressed', String(!open))
+      button.textContent = open ? 'YouTube' : 'Close YouTube'
+      try { await (open ? desktop.closeYouTube() : desktop.openYouTube(home)) }
+      catch {
+        button.setAttribute('aria-pressed', 'false')
+        button.textContent = 'YouTube'
+        if (button.isConnected) menu(h('h3', null, 'Could not load YouTube'), [{ label: 'Close', act: () => {} }])
+      }
+    },
+  }, 'YouTube')
+}
+
 function buildSidebar(): HTMLElement {
   const navBox = h('div', { class: 'sb-nav' })
   const pinLabel = h('div', { class: 'sb-label' }, 'Pinned channels')
@@ -42,20 +62,7 @@ function buildSidebar(): HTMLElement {
   const el = h('div', { class: 'sidebar' },
     h('div', { class: 'sb-brand' }, brandMark(32), 'Vistaar'),
     navBox, pinLabel, pinBox,
-    (window as any).vistaarDesktop && h('button', { class: 'sb-settings sb-downloads', type: 'button',
-      onclick: async (event: Event) => {
-        const button = event.currentTarget as HTMLButtonElement
-        const desktop = (window as any).vistaarDesktop
-        const open = button.getAttribute('aria-pressed') === 'true'
-        button.setAttribute('aria-pressed', String(!open))
-        button.textContent = open ? 'YouTube' : 'Close YouTube'
-        try { await (open ? desktop.closeYouTube() : desktop.openYouTube()) }
-        catch {
-          button.setAttribute('aria-pressed', 'false')
-          button.textContent = 'YouTube'
-          menu(h('h3', null, 'Could not load YouTube'), [{ label: 'Close', act: () => {} }])
-        }
-      }, 'aria-pressed': 'false' }, 'YouTube'),
+    youtubeButton('sb-settings sb-downloads'),
     h('button', { class: 'sb-settings sb-downloads', type: 'button', onclick: () => menu(
       h('div', null, h('h3', null, 'Downloads'), h('p', null, 'Offline downloads are not available. This app plays live TV and provider-supported catch-up online.')),
       [{ label: 'Close', act: () => {} }]) }, 'Downloads'),
@@ -88,13 +95,14 @@ export const App = {
   register(name: Name, f: (p: any) => Screen) { factories[name] = f },
 
   go(name: Name, params?: any) {
-    const youtube = deskSidebar?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')
+    const youtube = document.querySelector<HTMLButtonElement>('button[data-youtube][aria-pressed="true"]')
     if (youtube) youtube.click()
     if (this.screen && this.screen.unmount) this.screen.unmount()
     closeDialog()
     const host = document.getElementById('app')!
     clear(host)
     this.name = name; this.params = params
+    if (Platform.isWindows) { document.body.classList.toggle('desktop-home-on', name === 'home'); window.scrollTo(0, 0) }
     const s = factories[name](params)
     this.screen = s
     host.appendChild(s.el); setRoot(s.el); setFocus(null)
@@ -102,7 +110,7 @@ export const App = {
     // Every screen that already has its own way back (the header's own Home tab, or a dedicated back/Home link
     // like Settings' or Playlist's) doesn't need the generic one too -- it would just sit on top of that one.
     if (deskBackBtn) deskBackBtn.style.display = HAS_OWN_BACK.has(name) ? 'none' : ''
-    if (deskSidebar) { document.body.classList.toggle('sidebar-on', SIDEBAR_SCREENS.has(name)); refreshSidebar() }
+    if (deskSidebar) { document.body.classList.toggle('sidebar-on', name !== 'home' && SIDEBAR_SCREENS.has(name)); refreshSidebar() }
   },
 
   /** The first screen to show for the current sign-in state. */
@@ -179,8 +187,8 @@ export function makeHeader(active: Name): Header {
   const el = h('div', { class: 'header' },
     h('div', { class: 'brand' }, brandMark(40), 'Vistaar'),
     nav,
-    Platform.isWindows && active !== 'search' && h('button', { class: 'desktop-search-launch', type: 'button', f: true, onclick: () => App.go('search') }, icon('search', 26), 'Search channels'),
-    h('div', { class: 'hright' }, status, clock, refresh, h('div', { class: 'circle', f: true, onclick: () => App.go('settings') }, icon('settings', 24))))
+    Platform.isWindows && active !== 'home' && active !== 'search' && h('button', { class: 'desktop-search-launch', type: 'button', f: true, onclick: () => App.go('search') }, icon('search', 26), 'Search channels'),
+    h('div', { class: 'hright' }, Platform.isWindows && active === 'home' && youtubeButton('home-youtube', true), status, clock, refresh, h('div', { class: 'circle', f: true, onclick: () => App.go('settings') }, icon('settings', 24))))
   return { el, update, firstFocus: nav.children[1] as HTMLElement }
 }
 

@@ -276,3 +276,27 @@ body.desktop .player .panel{overflow-y:auto}
 .desk-fullscreen{position:absolute;right:36px;top:36px;z-index:6;background:rgba(7,8,10,.75);color:white}
 .hud .seek-controls{flex-wrap:wrap;max-width:1690px}
 .hud .seek-controls [aria-disabled=true]{opacity:.5}
+
+/* Windows Home: compact logo shelves, full-width hero and centred top navigation. */
+body.desktop.desktop-home-on #app{width:1920px;zoom:var(--home-zoom,1)!important}
+body.desktop .desktop-home{background:radial-gradient(ellipse at 90% 38%,#151d32,transparent 58%),#090b0f}
+body.desktop .desktop-home .header{top:28px;left:96px;right:96px;height:64px}
+body.desktop .desktop-home .header .brand,body.desktop .desktop-home .header .nav{display:flex}
+body.desktop .desktop-home .header .status{position:absolute;right:0;top:68px;white-space:nowrap}
+body.desktop .desktop-home .hcol{padding-top:208px}
+body.desktop .desktop-home .hero .big{font-size:76px}
+body.desktop .desktop-home .sec{margin-bottom:20px}
+body.desktop .desktop-home .sec h2{font-weight:500;margin-bottom:10px}
+body.desktop .desktop-home .strip{padding-top:5px;gap:12px}
+body.desktop .desktop-home .strip .card{margin-right:0}
+body.desktop .desktop-home .home-channel{width:260px;height:195px;background:none;border-radius:12px}
+.home-channel-art{position:relative;border-radius:13px;height:145px;background:#1c212b;display:grid;place-items:center}
+.home-channel-art .logo{background:transparent}
+.home-channel-art .logo img{object-fit:contain}
+.home-channel-title,.home-channel-meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 3px}
+.home-channel-title{font-size:18px;margin-top:6px}
+.home-channel-meta{font-size:15px;color:var(--muted)}
+.home-youtube{margin-right:16px;border:1px solid var(--hair);border-radius:30px;background:var(--glass);color:var(--text);font:inherit;padding:9px 16px}
+.home-youtube:hover,.home-youtube.focus{background:var(--sel)}
+html:has(.desktop-home .home-youtube[aria-pressed=true]){overflow:hidden}
+@media (max-width:900px){body.desktop .desktop-home .header .clock{display:none}}

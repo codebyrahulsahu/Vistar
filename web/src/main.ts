@@ -69,6 +69,7 @@ if (Platform.isWindows) {
     const viewportWidth = document.documentElement.clientWidth
     const playerZoom = window.innerWidth / 1920
     const zoom = viewportWidth / DESKTOP_CANVAS
+    app.style.setProperty('--home-zoom', String(viewportWidth / 1920))
     app.style.setProperty('--player-zoom', String(playerZoom))
     app.style.setProperty('--player-height', `${window.innerHeight / playerZoom}px`)
     ;(app.style as any).zoom = zoom

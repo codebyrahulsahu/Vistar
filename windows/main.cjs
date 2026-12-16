@@ -14,11 +14,13 @@ app.whenReady().then(() => {
   win.webContents.on('will-navigate', event => event.preventDefault())
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
-  let youtube = null
+  let youtube = null, youtubeOnHome = false
   const layoutYouTube = () => {
     if (!youtube) return
     const [width, height] = win.getContentSize()
-    youtube.setBounds({ x: 260, y: 0, width: Math.max(0, width - 260), height })
+    const x = youtubeOnHome ? 0 : 260
+    const y = youtubeOnHome ? Math.ceil(width * 100 / 1920) : 0
+    youtube.setBounds({ x, y, width: Math.max(0, width - x), height: Math.max(0, height - y) })
   }
   const closeYouTube = () => {
     if (!youtube) return
@@ -34,7 +36,7 @@ app.whenReady().then(() => {
     if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame || event.senderFrame.url !== trustedURL) throw new Error('Untrusted desktop caller')
   }
   ipcMain.handle('close-youtube', event => { assertLocal(event); closeYouTube() })
-  ipcMain.handle('open-youtube', async event => {
+  ipcMain.handle('open-youtube', async (event, home) => {
     assertLocal(event)
     if (youtube) return
     // Remote content runs as a separate sandboxed view, without the Vistaar preload or session.
@@ -56,6 +58,7 @@ app.whenReady().then(() => {
     for (const name of ['will-navigate', 'will-redirect']) {
       contents.on(name, (event, url) => { if (!allowed(event.url ?? url)) event.preventDefault() })
     }
+    youtubeOnHome = home === true
     youtube = view
     win.contentView.addChildView(view)
     layoutYouTube()
