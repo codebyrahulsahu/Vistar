@@ -19,7 +19,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.os.ParcelFileDescriptor
+import java.io.File
 import android.provider.MediaStore
 import android.widget.Toast
 import kotlin.math.min
@@ -33,6 +33,7 @@ class PlayerRecordingService : Service() {
         const val WIDTH = "width"
         const val HEIGHT = "height"
         const val DENSITY = "density"
+        const val AUDIO = "audio"
         @Volatile var active = false
             private set
         private const val CHANNEL = "live_recording"
@@ -43,7 +44,10 @@ class PlayerRecordingService : Service() {
     private var display: VirtualDisplay? = null
     private var recorder: MediaRecorder? = null
     private var destination: Uri? = null
-    private var file: ParcelFileDescriptor? = null
+    private var videoFile: File? = null
+    private var audioFile: File? = null
+    private var audio: PlaybackAudio? = null
+    private var wantedAudio = false
     private var started = false
     private var stopping = false
     private val projectionCallback = object : MediaProjection.Callback() {
@@ -56,7 +60,7 @@ class PlayerRecordingService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == STOP) { finishRecording(); return START_NOT_STICKY }
         if (Build.VERSION.SDK_INT < 29 || intent?.action != START) { stopSelf(); return START_NOT_STICKY }
-        if (active) return START_NOT_STICKY
+        if (active || stopping) return START_NOT_STICKY
         try {
             val notificationManager = getSystemService(NotificationManager::class.java)
             notificationManager.createNotificationChannel(NotificationChannel(CHANNEL, "Live video recording", NotificationManager.IMPORTANCE_LOW))
@@ -78,16 +82,12 @@ class PlayerRecordingService : Service() {
             val scale = min(1.0, min(1920.0 / maxOf(w, h), 1080.0 / shortSide))
             val width = ((w * scale).toInt() and -2).coerceAtLeast(2)
             val height = ((h * scale).toInt() and -2).coerceAtLeast(2)
-            val values = ContentValues().apply {
-                put(MediaStore.Video.Media.DISPLAY_NAME, "Vistaar-${System.currentTimeMillis()}.mp4")
-                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Vistaar Recordings")
-                put(MediaStore.Video.Media.IS_PENDING, 1)
+            val video = File.createTempFile("live-video-", ".mp4", cacheDir).also { videoFile = it }
+            wantedAudio = intent.getBooleanExtra(AUDIO, false)
+            if (wantedAudio) {
+                val target = File.createTempFile("live-audio-", ".m4a", cacheDir).also { audioFile = it }
+                audio = runCatching { PlaybackAudio(token, applicationInfo.uid, target) }.getOrNull()
             }
-            val uri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: error("Storage unavailable")
-            destination = uri
-            val fd = contentResolver.openFileDescriptor(uri, "w") ?: error("Storage unavailable")
-            file = fd
             val writer = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else MediaRecorder()
             recorder = writer
             writer.setVideoSource(MediaRecorder.VideoSource.SURFACE)
@@ -96,7 +96,7 @@ class PlayerRecordingService : Service() {
             writer.setVideoSize(width, height)
             writer.setVideoFrameRate(30)
             writer.setVideoEncodingBitRate(4_000_000)
-            writer.setOutputFile(fd.fileDescriptor)
+            writer.setOutputFile(video.absolutePath)
             writer.setOnErrorListener { _, _, _ -> finishRecording() }
             writer.prepare()
             display = token.createVirtualDisplay("Vistaar recording", width, height, intent.getIntExtra(DENSITY, 160), DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, writer.surface, null, null)
@@ -104,6 +104,7 @@ class PlayerRecordingService : Service() {
             writer.start()
             started = true
             active = true
+            runCatching { audio?.start() }
         } catch (_: Exception) {
             Toast.makeText(this, "Could not start video recording", Toast.LENGTH_SHORT).show()
             finishRecording()
@@ -118,19 +119,46 @@ class PlayerRecordingService : Service() {
         val saved = started && runCatching { recorder?.stop(); true }.getOrDefault(false)
         runCatching { display?.release() }; display = null
         runCatching { recorder?.release() }; recorder = null
-        runCatching { file?.close() }; file = null
-        projection?.let { token -> runCatching { token.unregisterCallback(projectionCallback); token.stop() } }; projection = null
-        destination?.let { uri ->
+        val video = videoFile
+        val sound = audioFile
+        val capture = audio
+        val token = projection
+        token?.let { runCatching { it.unregisterCallback(projectionCallback) } }
+        Thread {
+            val hasAudio = runCatching { capture?.finish() == true }.getOrDefault(false)
+            runCatching { token?.stop() }
             val stored = runCatching {
-                if (saved) contentResolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null) > 0
-                else { contentResolver.delete(uri, null, null); false }
+                if (saved && video != null) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Video.Media.DISPLAY_NAME, "Vistaar-${System.currentTimeMillis()}.mp4")
+                        put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                        put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Vistaar Recordings")
+                        put(MediaStore.Video.Media.IS_PENDING, 1)
+                    }
+                    val uri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: error("Storage unavailable")
+                    destination = uri
+                    if (hasAudio && sound != null) {
+                        val fd = contentResolver.openFileDescriptor(uri, "rw") ?: error("Storage unavailable")
+                        fd.use { combineRecording(video, sound, it.fileDescriptor) }
+                    } else {
+                        val output = contentResolver.openOutputStream(uri) ?: error("Storage unavailable")
+                        output.use { out -> video.inputStream().use { it.copyTo(out) } }
+                    }
+                    contentResolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null) > 0
+                } else false
             }.getOrDefault(false)
-            if (!stored) runCatching { contentResolver.delete(uri, null, null) }
-            Toast.makeText(this, if (stored) "Saved to Movies → Vistaar Recordings" else "No video was saved", Toast.LENGTH_LONG).show()
-        }
-        destination = null
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
+            if (!stored) destination?.let { runCatching { contentResolver.delete(it, null, null) } }
+            video?.delete(); sound?.delete()
+            Handler(Looper.getMainLooper()).post {
+                Toast.makeText(this, when {
+                    !stored -> "No video was saved"
+                    wantedAudio && !hasAudio -> "Saved without audio to Movies → Vistaar Recordings"
+                    else -> "Saved to Movies → Vistaar Recordings"
+                }, Toast.LENGTH_LONG).show()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+        }.start()
     }
 
     override fun onDestroy() { finishRecording(); super.onDestroy() }

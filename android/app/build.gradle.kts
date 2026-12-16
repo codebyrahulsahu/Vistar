@@ -10,8 +10,8 @@ android {
         applicationId = "com.vistaar.mobile"
         minSdk = 23
         targetSdk = 34
-        versionCode = 8
-        versionName = "0.5-mobile.4"
+        versionCode = 9
+        versionName = "0.5-mobile.5"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -22,6 +22,8 @@ android {
 
 dependencies {
     implementation("androidx.media3:media3-exoplayer:1.3.1")
+    implementation("androidx.media3:media3-datasource:1.3.1")
+    implementation("androidx.media3:media3-database:1.3.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.3.1")
     implementation("androidx.media3:media3-exoplayer-dash:1.3.1")
     implementation("androidx.media3:media3-ui:1.3.1")

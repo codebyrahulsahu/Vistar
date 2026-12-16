@@ -69,6 +69,12 @@ class SettingsActivity : Activity() {
         cats = listOf(
             Cat("Library", R.drawable.ic_channels, "Keep the channel list and your saved channels tidy.") { listOfNotNull(
                 Row("Refresh channels", if (jio) "Re-check which channels your plan includes" else "Reload the free channel list", if (Catalog.scanning) "Checking ${Catalog.scanned}/${Catalog.all.size}" else if (jio) "Checked ${checked()}" else "", 1) { Catalog.start(true); render() },
+                Row("Live cache size", "Persistent segment storage on this device", LiveDiskCache.limitLabel(LiveDiskCache.limitMb), 1) {
+                    android.app.AlertDialog.Builder(this).setTitle("Live cache size")
+                        .setSingleChoiceItems(LiveDiskCache.limits.map(LiveDiskCache::limitLabel).toTypedArray(), LiveDiskCache.limits.indexOf(LiveDiskCache.limitMb)) { dialog, i ->
+                            LiveDiskCache.setLimit(LiveDiskCache.limits[i]); dialog.dismiss(); render()
+                        }.setNegativeButton("Cancel", null).show()
+                },
                 Row("Languages", "Only channels in these languages are listed", langSummary(), 1) { startActivity(Intent(this, LanguageActivity::class.java)) },
                 Row("Home categories", "Choose which rows Home shows first", Store.genres.let { g -> if (g.isEmpty()) "Default order" else g.take(2).joinToString(", ") { GENRES.getValue(it) } + if (g.size > 2) " +${g.size - 2}" else "" }, 1) { startActivity(Intent(this, LanguageActivity::class.java).putExtra("categories", true)) },
                 Row("Free TV playlist", "Choose a country or paste any M3U link", playlistName(), 1) { startActivity(Intent(this, PlaylistActivity::class.java)) },

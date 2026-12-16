@@ -68,6 +68,10 @@ class PlayerActivity : Activity() {
     private var recordCard: LinearLayout? = null
     private var recordRequestPending = false
     private var recordChannel = -1L
+    private var pendingResume = C.TIME_UNSET
+    private var resolvedGeneration = -1
+    private var lastSaveAt = 0L
+    private val audioRequestCode = 805
     private val recordRequestCode = 804
     private lateinit var playbackStatus: TextView
     private var resumeAfterBackground = false
@@ -76,7 +80,7 @@ class PlayerActivity : Activity() {
     private val canFloat get() = Build.VERSION.SDK_INT >= 26 && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     private val touchTick = object : Runnable {
-        override fun run() { updateTouchControls(); ui.postDelayed(this, 1000) }
+        override fun run() { updateTouchControls(); saveLivePosition(false); ui.postDelayed(this, 1000) }
     }
 
     private lateinit var player: ExoPlayer
@@ -170,6 +174,12 @@ class PlayerActivity : Activity() {
                 }
                 override fun onTracksChanged(tracks: androidx.media3.common.Tracks) { updateLabels(); applySavedAudio(); if (audioStatus() != "NO_AUDIO_TRACK") noAudio.visibility = View.GONE }
                 override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { updateTouchControls() }
+                override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+                    if (pendingResume == C.TIME_UNSET || resolvedGeneration != gen || timeline.isEmpty || !this@PlayerActivity.player.isCurrentMediaItemLive) return
+                    val w = timeline.getWindow(this@PlayerActivity.player.currentMediaItemIndex, androidx.media3.common.Timeline.Window())
+                    liveResumeOffset(pendingResume, w.windowStartTimeMs, w.durationMs)?.let { this@PlayerActivity.player.seekTo(it) }
+                    if (w.windowStartTimeMs > 0 && w.durationMs > 0) pendingResume = C.TIME_UNSET
+                }
                 override fun onPlaybackStateChanged(s: Int) {
                     updateTouchControls()
                     if (s == Player.STATE_READY) { Catalog.clearBad(channels[index].id); ui.removeCallbacks(audioCheck); ui.postDelayed(audioCheck, 3_000) }
@@ -267,6 +277,7 @@ class PlayerActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 29) {
             recordCard = touchButton("Record", R.drawable.ic_record) { toggleRecording() }.also { actions.add(4, it) }
         }
+        actions.add(touchButton("Refresh", R.drawable.ic_refresh) { refreshStream() })
         actions.add(touchButton("Audio", R.drawable.ic_audio) { openAudio() })
         actions.add(touchButton("Fit / Zoom", R.drawable.ic_aspect) { cycleAspect() })
         touchRow = LinearLayout(this).apply {
@@ -316,17 +327,28 @@ class PlayerActivity : Activity() {
         if (recordRequestPending) return
         if (!recordingAllowed()) { Toast.makeText(this, "Recording is available only for playing, unprotected live channels.", Toast.LENGTH_SHORT).show(); return }
         AlertDialog.Builder(this).setTitle("Record live video?")
-            .setMessage("This records video only, without audio. On Android 14+, choose this app if offered. On older devices the whole screen may be recorded, including notifications. Record only content you have permission to capture.")
+            .setMessage("Vistaar can record its own playback audio if Android allows it. It does not use the microphone. On Android 14+, choose this app if offered; on older devices the whole screen may be recorded.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Continue") { _, _ ->
-                if (recordingAllowed()) {
-                    val manager = getSystemService(MediaProjectionManager::class.java)
-                    recordChannel = channels[index].id
-                    recordRequestPending = true
-                    try { startActivityForResult(manager.createScreenCaptureIntent(), recordRequestCode) }
-                    catch (_: Exception) { recordRequestPending = false; Toast.makeText(this, "Screen capture is unavailable", Toast.LENGTH_SHORT).show() }
-                }
+                if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), audioRequestCode)
+                } else requestRecordingConsent()
             }.show()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun requestRecordingConsent() {
+        if (!recordingAllowed()) return
+        val manager = getSystemService(MediaProjectionManager::class.java)
+        recordChannel = channels[index].id
+        recordRequestPending = true
+        try { startActivityForResult(manager.createScreenCaptureIntent(), recordRequestCode) }
+        catch (_: Exception) { recordRequestPending = false; Toast.makeText(this, "Screen capture is unavailable", Toast.LENGTH_SHORT).show() }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == audioRequestCode) requestRecordingConsent()
     }
 
     @Deprecated("Deprecated in Java")
@@ -338,7 +360,8 @@ class PlayerActivity : Activity() {
         val metrics = resources.displayMetrics
         try {
             startForegroundService(Intent(this, PlayerRecordingService::class.java).setAction(PlayerRecordingService.START)
-                .putExtra(PlayerRecordingService.CONSENT, data).putExtra(PlayerRecordingService.WIDTH, metrics.widthPixels)
+                .putExtra(PlayerRecordingService.CONSENT, data)
+                .putExtra(PlayerRecordingService.AUDIO, checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED).putExtra(PlayerRecordingService.WIDTH, metrics.widthPixels)
                 .putExtra(PlayerRecordingService.HEIGHT, metrics.heightPixels).putExtra(PlayerRecordingService.DENSITY, metrics.densityDpi))
         } catch (_: Exception) { Toast.makeText(this, "Could not start video recording", Toast.LENGTH_SHORT).show() }
     }
@@ -693,7 +716,28 @@ class PlayerActivity : Activity() {
     /** A few seconds after playback starts: a stream that carries no audio track at all says so, instead of just being silent. */
     private val audioCheck = Runnable { noAudio.visibility = if (player.playbackState == Player.STATE_READY && audioStatus() == "NO_AUDIO_TRACK") View.VISIBLE else View.GONE }
 
-    private fun tune(i: Int) {
+    private fun saveLivePosition(force: Boolean) {
+        if (!::player.isInitialized || replay != null || resolvedGeneration != gen || !player.isCurrentMediaItemLive || player.currentTimeline.isEmpty) return
+        if (pendingResume != C.TIME_UNSET || player.playbackState == Player.STATE_IDLE) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!force && now - lastSaveAt < 5000) return
+        val window = player.currentTimeline.getWindow(player.currentMediaItemIndex, androidx.media3.common.Timeline.Window())
+        if (window.windowStartTimeMs <= 0 || player.currentPosition < 0) return
+        lastSaveAt = now
+        LiveDiskCache.savePosition(channels[index], window.windowStartTimeMs + player.currentPosition)
+    }
+
+    private fun refreshStream() {
+        val channel = channels[index]
+        val past = replay
+        LiveDiskCache.refresh(channel)
+        ready.remove(channel.id)
+        retries = 0
+        if (past != null) tuneReplay(past) else tune(index, restore = false)
+    }
+
+    private fun tune(i: Int, restore: Boolean = true) {
+        if (restore) saveLivePosition(true)
         stopVideoRecording()
         ui.removeCallbacks(audioCheck); noAudio.visibility = View.GONE
         index = (i + channels.size) % channels.size
@@ -708,6 +752,7 @@ class PlayerActivity : Activity() {
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setPreferredAudioLanguages(*prefer.toTypedArray()).build()
         }
         hideError(); lastId = ch.id; program = null; upcoming = null; replay = null
+        pendingResume = if (restore) LiveDiskCache.position(ch) else C.TIME_UNSET
         tuneAt = System.currentTimeMillis()
         if (audit) { ui.removeCallbacks(auditNext); ui.postDelayed(auditNext, 8_000) }
         showLoading()
@@ -719,7 +764,8 @@ class PlayerActivity : Activity() {
                 runOnUiThread {
                     if (g != gen) return@runOnUiThread
                     program = cur; upcoming = nxt; Catalog.pushRecent(ch.id)
-                    player.setMediaSource(Streams.source(ch, play, cur?.srno ?: 0))
+                    resolvedGeneration = g
+                    player.setMediaSource(Streams.source(ch, play, cur?.srno ?: 0, persistLive = true))
                     player.prepare()
                     showInfo()
                     prefetch(index + 1); prefetch(index - 1)
@@ -739,6 +785,7 @@ class PlayerActivity : Activity() {
 
     /** Plays a past programme's catch-up stream on the current channel, instead of resolving what's live. */
     private fun tuneReplay(p: Program) {
+        saveLivePosition(true); pendingResume = C.TIME_UNSET
         stopVideoRecording()
         ui.removeCallbacks(audioCheck); noAudio.visibility = View.GONE
         val ch = channels[index]; val g = ++gen
@@ -804,6 +851,7 @@ class PlayerActivity : Activity() {
     // Every exit path (back, "Back to channels", an error screen) ends here, so the caller's list can focus
     // whichever channel was actually left on -- the zapped-to one, not just the one originally tapped to get in.
     override fun finish() {
+        saveLivePosition(true)
         stopVideoRecording()
         if (index in channels.indices) setResult(RESULT_OK, Intent().putExtra("id", channels[index].id))
         super.finish()
@@ -820,6 +868,7 @@ class PlayerActivity : Activity() {
     }
 
     override fun onStop() {
+        saveLivePosition(true)
         stopVideoRecording()
         super.onStop(); ui.removeCallbacks(touchTick)
         if (::player.isInitialized && !(Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode)) {

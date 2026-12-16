@@ -13,18 +13,18 @@ import java.io.InputStream
  * Jio's master playlists advertise I-frame (trick-play) playlists that the CDN answers with 403.
  * Media3 loads them and fails playback, so drop those lines before parsing.
  */
-class NoIFramePlaylistParserFactory : HlsPlaylistParserFactory {
-    private class Stripper(private val inner: ParsingLoadable.Parser<HlsPlaylist>) : ParsingLoadable.Parser<HlsPlaylist> {
+class NoIFramePlaylistParserFactory(private val onMedia: ((HlsMediaPlaylist) -> Unit)? = null) : HlsPlaylistParserFactory {
+    private class Stripper(private val inner: ParsingLoadable.Parser<HlsPlaylist>, private val onMedia: ((HlsMediaPlaylist) -> Unit)?) : ParsingLoadable.Parser<HlsPlaylist> {
         override fun parse(uri: Uri, input: InputStream): HlsPlaylist {
             val text = input.readBytes().toString(Charsets.UTF_8)
                 .lineSequence().filterNot { it.startsWith("#EXT-X-I-FRAME-STREAM-INF") }.joinToString("\n")
-            return inner.parse(uri, text.byteInputStream())
+            return inner.parse(uri, text.byteInputStream()).also { if (it is HlsMediaPlaylist) onMedia?.invoke(it) }
         }
     }
 
-    override fun createPlaylistParser(): ParsingLoadable.Parser<HlsPlaylist> = Stripper(HlsPlaylistParser())
+    override fun createPlaylistParser(): ParsingLoadable.Parser<HlsPlaylist> = Stripper(HlsPlaylistParser(), onMedia)
 
     override fun createPlaylistParser(
         multivariantPlaylist: HlsMultivariantPlaylist, previousMediaPlaylist: HlsMediaPlaylist?
-    ): ParsingLoadable.Parser<HlsPlaylist> = Stripper(HlsPlaylistParser(multivariantPlaylist, previousMediaPlaylist))
+    ): ParsingLoadable.Parser<HlsPlaylist> = Stripper(HlsPlaylistParser(multivariantPlaylist, previousMediaPlaylist), onMedia)
 }
