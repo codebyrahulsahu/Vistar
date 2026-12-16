@@ -1,0 +1,40 @@
+name: Windows EXE
+on:
+  workflow_dispatch:
+  push:
+    branches: ['arena/b17a1351-vistar']
+    paths-ignore: ['.github/workflows/windows-smoke.yml']
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: windows-2022
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            web/package-lock.json
+      - run: npm ci
+      - run: npm --prefix web ci
+      - run: npm --prefix web test
+      - run: npm run build:windows
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Vistaar-Windows-x64
+          path: artifacts/Vistaar-Setup-Windows-x64.exe
+          if-no-files-found: error
+      - name: Publish direct installer download
+        if: github.ref == 'refs/heads/arena/b17a1351-vistar' && github.event_name == 'push'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view v0.5.0-windows.16 *> $null
+          if ($LASTEXITCODE -eq 0) { exit 0 }
+          gh release create v0.5.0-windows.16 artifacts/Vistaar-Setup-Windows-x64.exe --target ${{ github.sha }} --title "Vistaar for Windows 10 (64-bit)" --notes "Makes quality controls visible on Free TV and all live channels. The setup EXE is unsigned. Offline show downloads are not available." --latest=false

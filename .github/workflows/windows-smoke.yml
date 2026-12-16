@@ -1,0 +1,42 @@
+name: Test released Windows installer
+on:
+  workflow_dispatch:
+  push:
+    branches: ['arena/b17a1351-vistar']
+    paths: ['.github/workflows/windows-smoke.yml']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: windows-2022
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Download, install, and open the released EXE
+        shell: pwsh
+        run: |
+          gh release download v0.5.0-windows.1 --repo $env:GITHUB_REPOSITORY --pattern Vistaar-Setup-Windows-x64.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
+          $setup = Start-Process .\Vistaar-Setup-Windows-x64.exe -ArgumentList '/S' -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Setup failed: $($setup.ExitCode)" }
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Filter Vistaar.exe -Recurse | Select-Object -First 1
+          if (!$exe) { throw 'Installed Vistaar.exe not found' }
+          $port = 9222
+          $app = Start-Process $exe.FullName -ArgumentList "--remote-debugging-port=$port" -PassThru
+          try {
+            $page = $null
+            for ($i = 0; $i -lt 30 -and !$page; $i++) {
+              if ($app.HasExited) { throw "App exited: $($app.ExitCode)" }
+              try { $page = Invoke-RestMethod "http://127.0.0.1:$port/json/list" | Where-Object { $_.type -eq 'page' -and $_.url -like 'file:*/index.html' } | Select-Object -First 1 } catch {}
+              if (!$page) { Start-Sleep -Seconds 1 }
+            }
+            if (!$page) { throw 'Vistaar window did not load' }
+            @'
+          const ws = new WebSocket(process.argv[2]);
+          const timer = setTimeout(() => process.exit(1), 20000);
+          ws.onopen = () => ws.send(JSON.stringify({id: 1, method: 'Runtime.evaluate', params: {expression: `new Promise(resolve => { const timer = setInterval(() => { const app = document.querySelector('#app'); if (app?.innerText.trim() && window.vistaarRelay) { clearInterval(timer); resolve(app.innerText.trim().slice(0, 200)); } }, 250); })`, awaitPromise: true, returnByValue: true}}));
+          ws.onmessage = ({data}) => { const reply = JSON.parse(data); if (reply.id !== 1) return; const text = reply.result?.result?.value; console.log(text || reply); clearTimeout(timer); ws.close(); process.exitCode = text ? 0 : 1; };
+          '@ | Set-Content smoke.cjs
+            node smoke.cjs $page.webSocketDebuggerUrl
+            if ($LASTEXITCODE -ne 0) { throw 'Vistaar UI did not render' }
+          } finally { Stop-Process -Id $app.Id -ErrorAction SilentlyContinue }
