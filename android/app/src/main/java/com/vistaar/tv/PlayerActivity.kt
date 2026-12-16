@@ -1,6 +1,11 @@
 package com.vistaar.tv
 
 import android.app.Activity
+import android.app.PictureInPictureParams
+import android.content.pm.PackageManager
+import android.os.Build
+import android.util.Rational
+import android.widget.HorizontalScrollView
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -45,6 +50,18 @@ import java.util.concurrent.Executors
 class PlayerActivity : Activity() {
     private data class Item(val label: String, val sub: String = "", val checked: Boolean = false)
     private data class Track(val group: TrackGroup, val index: Int, val format: Format)
+
+    private lateinit var touchControls: LinearLayout
+    private lateinit var playPauseButton: TextView
+    private lateinit var playbackStatus: TextView
+    private var resumeAfterBackground = false
+    private var immersive = false
+    private val phone get() = resources.configuration.smallestScreenWidthDp < 600
+    private val canFloat get() = Build.VERSION.SDK_INT >= 26 && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+    private val touchTick = object : Runnable {
+        override fun run() { updateTouchControls(); ui.postDelayed(this, 1000) }
+    }
 
     private lateinit var player: ExoPlayer
     private lateinit var pv: PlayerView
@@ -126,17 +143,19 @@ class PlayerActivity : Activity() {
                     RemoteLog.e("player error ${e.errorCodeName}: ${e.cause} uri=${http?.dataSpec?.uri?.let { it.host + it.path }}")
                     val replaying = replay
                     if (replaying != null) { // a catch-up stream that "resolved" OK but won't actually play: retry it, then give up on catch-up, not on live
-                        if (retries++ < 2) { setMeta("Reconnecting…"); reveal(true); tuneReplay(replaying) }
+                        if (retries++ < 2) scheduleReconnect { tuneReplay(replaying) }
                         else showError("Catch-up unavailable", "${replaying.title} can't be played back right now. Try watching live instead.")
                         return
                     }
                     // Live token/edge expiry: re-resolve the URL a couple of times instead of dying.
                     ready.remove(channels[index].id) // its URL may be what expired
-                    if (retries++ < 2) { setMeta("Reconnecting…"); reveal(true); tune(index) }
+                    if (retries++ < 2) scheduleReconnect { tune(index) }
                     else { Catalog.markBad(channels[index].id); showError("Playback error", "The stream stopped (${e.errorCodeName}). Check your connection and try again.") }
                 }
                 override fun onTracksChanged(tracks: androidx.media3.common.Tracks) { updateLabels(); applySavedAudio(); if (audioStatus() != "NO_AUDIO_TRACK") noAudio.visibility = View.GONE }
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { updateTouchControls() }
                 override fun onPlaybackStateChanged(s: Int) {
+                    updateTouchControls()
                     if (s == Player.STATE_READY) { Catalog.clearBad(channels[index].id); ui.removeCallbacks(audioCheck); ui.postDelayed(audioCheck, 3_000) }
                     if (s == Player.STATE_READY && tuneAt != 0L) { RemoteLog.d("first frame ready ${System.currentTimeMillis() - tuneAt} ms after tune"); tuneAt = 0L }
                 }
@@ -149,6 +168,12 @@ class PlayerActivity : Activity() {
         audit = intent.getBooleanExtra("audit", false)
         pv = PlayerView(this).apply { useController = false; player = this@PlayerActivity.player }
         buildOverlay(); buildPanel(); buildError()
+        if (phone) {
+            buildTouchControls()
+            pv.setOnClickListener {
+                if (!panelOpen && !errorShown) touchControls.visibility = if (touchControls.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            }
+        }
         noAudio = txt("This stream has no audio", 22, N.TEXT, 500).apply {
             visibility = View.GONE; setPadding(px(26), px(14), px(26), px(14)); background = rr(0xDB16191F.toInt(), px(28), 0x24FFFFFF, px(1))
         }
@@ -156,7 +181,10 @@ class PlayerActivity : Activity() {
             setBackgroundColor(Color.BLACK); noClip()
             addView(pv, FrameLayout.LayoutParams(-1, -1))
             addView(hud, FrameLayout.LayoutParams(-1, -1))
-            addView(panel, FrameLayout.LayoutParams(px(600), -1, Gravity.END).apply { setMargins(0, px(54), px(96), px(54)) })
+            if (phone) addView(touchControls, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+            addView(panel, FrameLayout.LayoutParams(if (phone) minOf(dp(330), resources.displayMetrics.widthPixels) else px(600), -1, Gravity.END).apply {
+                setMargins(0, if (phone) dp(12) else px(54), if (phone) 0 else px(96), if (phone) dp(12) else px(54))
+            })
             addView(noAudio, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, px(54), px(96), 0) })
             addView(errorCard, FrameLayout.LayoutParams(-1, -1))
         })
@@ -164,6 +192,84 @@ class PlayerActivity : Activity() {
             intent.getStringExtra("replayShowtime") ?: "", intent.getLongExtra("replayStart", 0),
             intent.getLongExtra("replayEnd", 0), intent.getStringExtra("replayDesc") ?: "", catchup = true))
         else tune(index)
+    }
+
+    private fun scheduleReconnect(restart: () -> Unit) {
+        setMeta("Reconnecting…"); reveal(true)
+        if (::playbackStatus.isInitialized) playbackStatus.text = "Reconnecting…"
+        val generation = gen
+        ui.postDelayed({ if (generation == gen && !isFinishing && !isDestroyed) restart() }, 1000L * retries)
+    }
+
+    private fun touchButton(label: String, action: () -> Unit) = TextView(this).apply {
+        text = label; setTextColor(N.TEXT); textSize = 14f; gravity = Gravity.CENTER
+        setPadding(dp(12), 0, dp(12), 0); minHeight = dp(48)
+        focusSkin(dp(10), N.FILL, 1f); setOnClickListener { action() }
+    }
+
+    private fun buildTouchControls() {
+        playPauseButton = touchButton("Pause") { if (player.playWhenReady) player.pause() else player.play() }
+        playbackStatus = TextView(this).apply { setTextColor(N.TEXT2); textSize = 14f; setPadding(dp(12), dp(6), dp(12), dp(6)) }
+        touchControls = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(6), dp(4), dp(6), dp(6)); setBackgroundColor(0xE611151D.toInt())
+            addView(playbackStatus)
+            addView(HorizontalScrollView(context).apply {
+                isHorizontalScrollBarEnabled = false
+                addView(LinearLayout(context).apply {
+                    val actions = listOf(touchButton("−10s") { seekBy(-10_000) }, playPauseButton, touchButton("+10s") { seekBy(10_000) },
+                        touchButton("Go Live") { if (replay != null) tune(index) else if (player.isCurrentMediaItemLive) player.seekToDefaultPosition() },
+                        touchButton("Quality") { openQuality() })
+                    actions.forEach { addView(it, LinearLayout.LayoutParams(-2, dp(48)).apply { marginEnd = dp(4) }) }
+                })
+            }, LinearLayout.LayoutParams(-1, -2))
+            addView(HorizontalScrollView(context).apply {
+                isHorizontalScrollBarEnabled = false
+                addView(LinearLayout(context).apply {
+                    addView(touchButton("Channels") { finish() })
+                    addView(touchButton("Fullscreen") { immersive = !immersive; applyFullscreen() })
+                    if (canFloat) addView(touchButton("Float") { enterFloatingPlayer() })
+                    addView(touchButton("Audio") { openAudio() })
+                    addView(touchButton("Fit / Zoom") { cycleAspect() })
+                })
+            }, LinearLayout.LayoutParams(-1, -2))
+        }
+        updateTouchControls()
+    }
+
+    private fun seekBy(delta: Long) {
+        val target = seekTarget(player.currentPosition, player.duration, delta, player.isCurrentMediaItemSeekable)
+        if (target == null) android.widget.Toast.makeText(this, "This stream does not support seeking.", android.widget.Toast.LENGTH_SHORT).show()
+        else player.seekTo(target)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyFullscreen() {
+        window.decorView.systemUiVisibility = if (immersive) View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY else 0
+    }
+
+    private fun enterFloatingPlayer() {
+        if (Build.VERSION.SDK_INT >= 26 && canFloat && !errorShown && player.playbackState == Player.STATE_READY) {
+            try { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()) }
+            catch (_: IllegalStateException) { /* unavailable in the current window state */ }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(active: Boolean, config: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(active, config)
+        if (::touchControls.isInitialized) touchControls.visibility = if (active) View.GONE else View.VISIBLE
+        if (active) { ui.removeCallbacks(hide); hud.visibility = View.GONE; panel.visibility = View.GONE; noAudio.visibility = View.GONE }
+    }
+
+    private fun updateTouchControls() {
+        if (!::playPauseButton.isInitialized || !::player.isInitialized) return
+        playPauseButton.text = if (player.playWhenReady) "Pause" else "Play"
+        playbackStatus.text = when {
+            player.playbackState == Player.STATE_BUFFERING -> "Buffering…"
+            !player.playWhenReady -> "Paused"
+            replay != null -> "Catch-up"
+            player.isCurrentMediaItemLive -> player.currentLiveOffset.takeIf { it != C.TIME_UNSET && it > 5000 }?.let { "${it / 1000}s behind live" } ?: "Live"
+            else -> "Live TV"
+        }
     }
 
     // ---------------------------------------------------------------- UI
@@ -347,6 +453,10 @@ class PlayerActivity : Activity() {
 
     private fun openQuality() {
         val tracks = videoTracks()
+        if (tracks.size < 2) {
+            openPanel("Quality", listOf(Item(tracks.firstOrNull()?.format?.height?.takeIf { it > 0 }?.let { "${it}p" } ?: "Default quality", "No alternate quality available", true))) { closePanel() }
+            return
+        }
         val o = player.trackSelectionParameters.overrides.values.firstOrNull { it.type == C.TRACK_TYPE_VIDEO }
         val items = listOf(Item("Auto", "Adapts to your connection", o == null)) + tracks.map { t ->
             val mbps = if (t.format.bitrate > 0) "%.1f Mbps".format(t.format.bitrate / 1_000_000.0) else ""
@@ -564,7 +674,16 @@ class PlayerActivity : Activity() {
         }
     }
 
-    override fun onStop() { super.onStop(); player.pause() }
-    override fun onStart() { super.onStart(); if (::player.isInitialized) player.play() }
+    override fun onStop() {
+        super.onStop(); ui.removeCallbacks(touchTick)
+        if (::player.isInitialized && !(Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode)) {
+            resumeAfterBackground = player.playWhenReady; player.pause()
+        }
+    }
+    override fun onStart() {
+        super.onStart()
+        if (::player.isInitialized && resumeAfterBackground) { resumeAfterBackground = false; player.play() }
+        if (::touchControls.isInitialized) { ui.removeCallbacks(touchTick); ui.post(touchTick) }
+    }
     override fun onDestroy() { super.onDestroy(); prefetcher.shutdownNow(); ui.removeCallbacksAndMessages(null); if (::player.isInitialized) player.release() }
 }

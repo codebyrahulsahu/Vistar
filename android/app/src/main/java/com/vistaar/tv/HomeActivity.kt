@@ -165,7 +165,7 @@ class HomeActivity : Activity() {
                 isHorizontalScrollBarEnabled = false
                 addView(LinearLayout(context).apply {
                     setPadding(dp(8), 0, dp(8), 0)
-                    val tabs = listOf("Search" to SearchActivity::class.java) + navTabs() + listOf("Settings" to SettingsActivity::class.java)
+                    val tabs = listOf("Search" to SearchActivity::class.java) + navTabs() + listOf("YouTube" to YouTubeActivity::class.java, "Settings" to SettingsActivity::class.java)
                     for ((label, target) in tabs) addView(TextView(context).apply {
                         text = label; setTextColor(if (target == HomeActivity::class.java) N.TEXT else N.TEXT2)
                         textSize = 14f; gravity = Gravity.CENTER; setPadding(dp(12), 0, dp(12), 0)

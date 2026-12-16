@@ -44,8 +44,10 @@
         <activity android:name=".RenameActivity" android:exported="false" />
         <activity
             android:name=".PlayerActivity"
+            android:supportsPictureInPicture="true"
             android:exported="false"
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize" />
+        <activity android:name=".YouTubeActivity" android:exported="false" android:configChanges="orientation|screenSize|screenLayout" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"
