@@ -47,6 +47,8 @@
         <activity android:name=".HdTvActivity" android:exported="false" />
         <activity android:name=".LanguageActivity" android:exported="false" />
         <activity android:name=".PlaylistActivity" android:exported="false" />
+        <activity android:name=".CustomPlaylistSettingsActivity" android:exported="false" />
+        <activity android:name=".CustomTvActivity" android:exported="false" />
         <activity android:name=".GuideActivity" android:exported="false" />
         <activity android:name=".FavoritesActivity" android:exported="false" />
         <activity android:name=".SearchActivity" android:exported="false" android:windowSoftInputMode="adjustResize|stateAlwaysVisible" />

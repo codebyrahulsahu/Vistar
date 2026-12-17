@@ -72,7 +72,7 @@ object Catalog {
     fun markBad(id: Long) = saveBad(bad() + (id to System.currentTimeMillis()))
     fun clearBad(id: Long) { val m = bad(); if (id in m) saveBad(m - id) }
     /** Saved channels in the viewer's own order (ones never moved keep Jio first, then free, after the arranged ones). */
-    fun favourites(): List<Channel> = Order.arrange(playableChannels().filter { it.id in favs } + Free.shown.filter { it.id in favs }, favOrder()) { it.id.toString() }
+    fun favourites(): List<Channel> = Order.arrange(playableChannels().filter { it.id in favs } + freeChannels().filter { it.id in favs }, favOrder()) { it.id.toString() }
 
     private fun favOrder() = Store.prefs.getString("favOrder", "")!!.split(",").filter { it.isNotEmpty() }
     /** [ids] is the order on screen; saved ids that are hidden right now (another language, signed out) are kept behind them. */
@@ -90,7 +90,7 @@ object Catalog {
         if (t.isEmpty() || t == ch.name) n.remove(ch.id.toString()) else n.put(ch.id.toString(), t)
         Store.prefs.edit().putString("favNames", n.toString()).apply()
     }
-    fun freeChannels() = Free.shown
+    fun freeChannels() = (Free.shown + CustomPlaylist.channels).distinctBy { it.id }
 
     fun toggleFav(id: Long): Boolean {
         if (!favs.remove(id)) favs.add(id)
@@ -109,7 +109,7 @@ object Catalog {
         Store.prefs.edit().putString("recent", l.joinToString(",")).apply()
     }
     fun recents(): List<Channel> = recentIds().mapNotNull { id ->
-        if (id < 0) Free.shown.firstOrNull { it.id == id } else all.firstOrNull { it.id == id && it.id in playable }
+        if (id < 0) freeChannels().firstOrNull { it.id == id } else all.firstOrNull { it.id == id && it.id in playable }
     }
     fun removeRecent(id: Long) {
         Store.prefs.edit().putString("recent", recentIds().filter { it != id }.joinToString(",")).apply()

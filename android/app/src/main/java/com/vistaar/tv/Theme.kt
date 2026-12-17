@@ -437,7 +437,8 @@ internal fun Activity.goTo(cls: Class<*>) {
 internal fun navTabs(): List<Pair<String, Class<out Activity>>> {
     val tabs: List<Pair<String, Class<out Activity>>> = listOf("Home" to HomeActivity::class.java,
         "Jio TV" to LiveTvActivity::class.java, "TV" to FreeTvActivity::class.java,
-        "Favourites" to FavoritesActivity::class.java)
+        "Favourites" to FavoritesActivity::class.java) +
+        if (CustomPlaylist.url.isNotEmpty()) listOf(CustomPlaylist.label to CustomTvActivity::class.java) else emptyList()
     return Order.arrange(tabs, "tabs") { if (it.first == "TV") "Free TV" else it.first }
 }
 
