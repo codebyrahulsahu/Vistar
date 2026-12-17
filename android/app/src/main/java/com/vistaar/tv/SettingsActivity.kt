@@ -95,7 +95,7 @@ class SettingsActivity : Activity() {
                 },
                 Row("Languages", "Only channels in these languages are listed", langSummary(), 1) { startActivity(Intent(this, LanguageActivity::class.java)) },
                 Row("Home categories", "Choose which rows Home shows first", Store.genres.let { g -> if (g.isEmpty()) "Default order" else g.take(2).joinToString(", ") { GENRES.getValue(it) } + if (g.size > 2) " +${g.size - 2}" else "" }, 1) { startActivity(Intent(this, LanguageActivity::class.java).putExtra("categories", true)) },
-                Row("Free TV Playlist", "Add or edit a separate custom playlist tab", if (CustomPlaylist.url.isEmpty()) "Not set" else CustomPlaylist.label, 1) { startActivity(Intent(this, CustomPlaylistSettingsActivity::class.java)) },
+                Row("Free TV Playlist", "Add or edit up to five custom playlist tabs", (0 until CustomPlaylist.SLOT_COUNT).count { CustomPlaylist.url(it).isNotEmpty() }.let { if (it == 0) "Not set" else "$it saved" }, 1) { startActivity(Intent(this, CustomPlaylistSettingsActivity::class.java)) },
                 Row("Default TV playlist", "Choose a country or paste any M3U link", playlistName(), 1) { startActivity(Intent(this, PlaylistActivity::class.java)) },
                 Row("Reminders", "View, change or cancel show reminders", "${ShowReminders.entries(this).size} saved", 1) { ReminderUi.manage(this) },
                 Row("Clear favourites", "Remove every saved channel", "${Catalog.favCount()} saved", 1) { Catalog.clearFavs(); render() },

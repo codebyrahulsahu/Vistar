@@ -11,40 +11,51 @@ import java.util.concurrent.Executors
 
 /** A separate, locally cached playlist; it never replaces the built-in Free TV list. */
 internal object CustomPlaylist {
+    const val SLOT_COUNT = 5
     private const val URL = "customPlaylistUrl"
     private const val LABEL = "customPlaylistLabel"
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
-    private var cachedUrl = ""
-    private var cached: Pair<List<Channel>, List<String>> = emptyList<Channel>() to emptyList()
-    private var generation = 0
-    val url: String get() = Store.prefs.getString(URL, "").orEmpty()
-    val label: String get() = Store.prefs.getString(LABEL, "").orEmpty().ifBlank { "My TV" }
+    private val cachedUrls = Array(SLOT_COUNT) { "" }
+    private val cached = Array(SLOT_COUNT) { emptyList<Channel>() to emptyList<String>() }
+    private val generations = java.util.concurrent.atomic.AtomicIntegerArray(SLOT_COUNT)
+    private fun key(base: String, slot: Int): String {
+        require(slot in 0 until SLOT_COUNT)
+        return if (slot == 0) base else "$base.$slot"
+    }
+    fun isPreferenceKey(key: String?) = key?.startsWith(URL) == true || key?.startsWith(LABEL) == true
+    fun url(slot: Int): String = Store.prefs.getString(key(URL, slot), "").orEmpty()
+    fun label(slot: Int): String = Store.prefs.getString(key(LABEL, slot), "").orEmpty().ifBlank { if (slot == 0) "My TV" else "My TV ${slot + 1}" }
+    val url get() = url(0)
+    val label get() = label(0)
     private fun file(url: String): File {
         val hash = MessageDigest.getInstance("SHA-256").digest(url.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 255) }
         return File(Store.appContext.filesDir, "custom-playlist-$hash")
     }
-    private fun read(): Pair<List<Channel>, List<String>> {
-        val current = url
-        if (current != cachedUrl) {
-            cachedUrl = current
-            cached = if (current.isEmpty()) emptyList<Channel>() to emptyList() else
+    private fun read(slot: Int): Pair<List<Channel>, List<String>> {
+        val current = url(slot)
+        if (current != cachedUrls[slot]) {
+            cachedUrls[slot] = current
+            cached[slot] = if (current.isEmpty()) emptyList<Channel>() to emptyList() else
                 runCatching { parse(file(current).readText(), current).first }.getOrNull() ?: (emptyList<Channel>() to emptyList())
         }
-        return cached
+        return cached[slot]
     }
-    val channels get() = read().first
-    val categories get() = read().second
-    fun remove() {
-        generation++
-        val old = url
-        Store.prefs.edit().remove(URL).remove(LABEL).apply()
-        cachedUrl = ""; cached = emptyList<Channel>() to emptyList()
-        if (old.isNotEmpty()) worker.execute { file(old).delete() }
+    fun channels(slot: Int) = read(slot).first
+    fun categories(slot: Int) = read(slot).second
+    val channels get() = (0 until SLOT_COUNT).flatMap { channels(it) }.distinctBy { it.id }
+    fun remove(slot: Int) {
+        cancelPending(slot)
+        val old = url(slot)
+        Store.prefs.edit().remove(key(URL, slot)).remove(key(LABEL, slot)).apply()
+        cachedUrls[slot] = ""; cached[slot] = emptyList<Channel>() to emptyList()
+        if (old.isNotEmpty()) worker.execute {
+            if ((0 until SLOT_COUNT).none { url(it) == old }) file(old).delete()
+        }
     }
-    fun cancelPending() { generation++ }
-    fun load(link: String, tabLabel: String, done: (String?) -> Unit) {
-        val serial = ++generation
+    fun cancelPending(slot: Int) { generations.incrementAndGet(slot) }
+    fun load(slot: Int, link: String, tabLabel: String, done: (String?) -> Unit) {
+        val serial = generations.incrementAndGet(slot)
         worker.execute {
             val result = runCatching {
                 val uri = URI(link)
@@ -52,6 +63,7 @@ internal object CustomPlaylist {
                 val text = Api.text(link)
                 val result = parse(text, link)
                 val parsed = result.first ?: error(result.second ?: "No playable channels")
+                if (generations.get(slot) != serial) return@execute
                 val target = file(link)
                 val temporary = File(target.parentFile, target.name + ".tmp")
                 temporary.writeText(text)
@@ -59,10 +71,11 @@ internal object CustomPlaylist {
                 parsed
             }
             main.post {
-                if (serial != generation) return@post
+                if (serial != generations.get(slot)) return@post
                 result.fold({ parsed ->
-                    cachedUrl = link; cached = parsed
-                    Store.prefs.edit().putString(URL, link).putString(LABEL, tabLabel.trim().take(30)).apply()
+                    (0 until SLOT_COUNT).filter { it != slot && cachedUrls[it] == link }.forEach { cached[it] = parsed }
+                    cachedUrls[slot] = link; cached[slot] = parsed
+                    Store.prefs.edit().putString(key(URL, slot), link).putString(key(LABEL, slot), tabLabel.trim().take(30)).apply()
                     done(null)
                 }, { done(it.message ?: "Could not load playlist") })
             }
