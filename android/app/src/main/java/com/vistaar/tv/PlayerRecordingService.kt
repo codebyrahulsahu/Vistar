@@ -36,6 +36,8 @@ class PlayerRecordingService : Service() {
         const val AUDIO = "audio"
         @Volatile var active = false
             private set
+        @Volatile var startedAtElapsedMs = 0L
+            private set
         private const val CHANNEL = "live_recording"
         private const val NOTICE = 80
     }
@@ -69,6 +71,7 @@ class PlayerRecordingService : Service() {
                 .setSmallIcon(android.R.drawable.presence_video_online)
                 .setContentTitle("Vistaar is recording video")
                 .setContentText("Tap Stop to save your recording")
+                .setWhen(System.currentTimeMillis()).setShowWhen(true).setUsesChronometer(true)
                 .setOngoing(true).addAction(Notification.Action.Builder(null, "Stop", stop).build()).build()
             startForeground(NOTICE, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
             val consent = intent.getParcelableExtra<Intent>(CONSENT) ?: error("Missing recording consent")
@@ -106,6 +109,7 @@ class PlayerRecordingService : Service() {
             frameSource = capture
             writer.start()
             started = true
+            startedAtElapsedMs = android.os.SystemClock.elapsedRealtime()
             active = true
             capture.start()
             runCatching { audio?.start() }
@@ -120,6 +124,7 @@ class PlayerRecordingService : Service() {
         if (stopping) return
         stopping = true
         active = false
+        startedAtElapsedMs = 0L
         val capture = frameSource.also { frameSource = null }
         if (capture != null) capture.stop { Handler(Looper.getMainLooper()).post { finalizeVideo() } }
         else finalizeVideo()
