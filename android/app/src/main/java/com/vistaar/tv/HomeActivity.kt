@@ -90,7 +90,7 @@ class HomeActivity : Activity() {
                 val now = System.currentTimeMillis()
                 if (now in show.start until show.end) {
                     val fraction = (now - show.start).toFloat() / (show.end - show.start).coerceAtLeast(1)
-                    homePlayer.setProgress(fraction); heroBar.progress = fraction
+                    heroBar.progress = fraction
                     heroUntil.text = "Until ${fmt(show.end)}  ·  ${((show.end - now) / 60_000).coerceAtLeast(0)} min left"
                 }
             }
@@ -420,7 +420,6 @@ class HomeActivity : Activity() {
             heroUntil.text = "Until ${fmt(p.end)}  ·  $left min left"
             heroDesc.text = p.desc; heroStart.text = fmt(p.start); heroEnd.text = fmt(p.end)
             heroBar.progress = (System.currentTimeMillis() - p.start).toFloat() / (p.end - p.start).coerceAtLeast(1)
-            homePlayer.setProgress(heroBar.progress)
         }
     }
 }

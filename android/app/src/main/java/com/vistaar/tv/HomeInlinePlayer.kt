@@ -7,22 +7,42 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.content.res.ColorStateList
+import android.widget.SeekBar
 
 /** Home's live picture; stream and labels always come from the currently selected channel. */
 internal class HomeInlinePlayer(private val activity: Activity, private val fullscreen: () -> Unit,
-    private val previous: () -> Unit, private val next: () -> Unit, private val numberSelect: (Channel) -> Unit) {
+    private val previous: () -> Unit, private val next: () -> Unit, private val numberSelect: (Channel) -> Unit,
+    private val preview: PreviewPlayer = PreviewPlayer(activity, releaseOnError = true, previewBeforePlay = true)) {
     private fun dp(n: Int) = activity.mobileDp(n)
-    private val preview = PreviewPlayer(activity, releaseOnError = true, previewBeforePlay = true)
     private val fallback = LogoBox(activity, 96, 12, N.SURFACE)
     private val watermark = LogoBox(activity, 56, 8, N.SURFACE)
-    private val channelLogo = LogoBox(activity, 48, 8, N.SURFACE)
     private val channelName = activity.mobileText("", 13, Color.WHITE, true).apply { maxLines = 1 }
     private var muted = true
     private var channel: Channel? = null
-    private val progress = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
-        max = 1000; this.progress = 1000; progressTintList = ColorStateList.valueOf(N.LIVE)
+    private var seeking = false
+    private val progress = SeekBar(activity).apply {
+        max = 1000; contentDescription = "Seek live stream"; isEnabled = false
+        setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onStartTrackingTouch(bar: SeekBar) { seeking = true; preview.setMenuOpen(true) }
+            override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) = Unit
+            override fun onStopTrackingTouch(bar: SeekBar) {
+                preview.seekDuration()?.let { duration -> previewSeekTarget(bar.progress, duration, bar.max)?.let(preview::seekTo) }
+                seeking = false; preview.setMenuOpen(false)
+            }
+        })
+        val bar = this
+        val tick = object : Runnable {
+            override fun run() {
+                val duration = preview.seekDuration()
+                bar.isEnabled = duration != null
+                if (!seeking) bar.progress = if (duration == null) 0 else previewSeekProgress(preview.seekPosition(), duration, bar.max)
+                bar.postDelayed(this, 1000)
+            }
+        }
+        addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) { removeCallbacks(tick); post(tick) }
+            override fun onViewDetachedFromWindow(v: View) { removeCallbacks(tick) }
+        })
     }
     private var expansion = 0f
     val view: View = object : FrameLayout(activity) {
@@ -46,7 +66,6 @@ internal class HomeInlinePlayer(private val activity: Activity, private val full
         val topControls = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(watermark, LinearLayout.LayoutParams(dp(32), dp(32)))
-            addView(icon(R.drawable.ic_captions, "Stream captions") { showInlineCaptionsMenu(activity, it, preview) }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginStart = dp(4) })
             addView(topMenu, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginStart = dp(4) })
         }
         addView(topControls, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, dp(6), dp(6), 0) })
@@ -58,26 +77,36 @@ internal class HomeInlinePlayer(private val activity: Activity, private val full
         val transport = inlinePreviewTransport(activity, preview, previous, next)
         addView(transport, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         addView(previewHdHint(activity, preview), FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(8), dp(34), 0, 0) })
+        val lock = icon(R.drawable.ic_lock, "Lock player controls") { v ->
+            val locked = !preview.isControlsLocked()
+            v.contentDescription = if (locked) "Unlock player controls" else "Lock player controls"
+            preview.setControlsLocked(locked)
+        }.apply { tag = "inline-lock" }
+        preview.onTransportChanged { lock.contentDescription = if (preview.isControlsLocked()) "Unlock player controls" else "Lock player controls" }
         val bottomControls = LinearLayout(context).apply {
-            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), 0, dp(6), 0)
-            addView(channelLogo, LinearLayout.LayoutParams(dp(32), dp(32)))
-            addView(channelName, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6) })
-            addView(inlineChannelPad(activity, preview, numberSelect), LinearLayout.LayoutParams(dp(38), dp(38)))
-            addView(sound, LinearLayout.LayoutParams(dp(38), dp(38)))
-            addView(icon(R.drawable.ic_fullscreen, "Full screen") { fullscreen() }, LinearLayout.LayoutParams(dp(38), dp(38)))
+            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(2), 0, dp(2), 0)
+            addView(channelName, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(3) })
+            addView(icon(R.drawable.ic_aspect, "Fit or zoom") { v ->
+                v.contentDescription = if (preview.toggleFit()) "Zoom video" else "Fit video"
+            }, LinearLayout.LayoutParams(dp(36), dp(38)))
+            addView(inlineChannelPad(activity, preview, numberSelect), LinearLayout.LayoutParams(dp(36), dp(38)))
+            addView(icon(R.drawable.ic_captions, "Stream captions") { showInlineCaptionsMenu(activity, it, preview) }, LinearLayout.LayoutParams(dp(36), dp(38)))
+            addView(sound, LinearLayout.LayoutParams(dp(36), dp(38)))
+            addView(icon(R.drawable.ic_fullscreen, "Full screen") { fullscreen() }, LinearLayout.LayoutParams(dp(36), dp(38)))
         }
-        addView(bottomControls, FrameLayout.LayoutParams(-1, dp(44), Gravity.BOTTOM).apply { bottomMargin = dp(4) })
-        previewAutoHide(this, preview, transport, topControls, bottomControls, live)
-        addView(progress, FrameLayout.LayoutParams(-1, dp(3), Gravity.BOTTOM))
+        addView(bottomControls, FrameLayout.LayoutParams(-1, dp(44), Gravity.BOTTOM).apply { bottomMargin = dp(4); marginStart = dp(44) })
+        addView(lock, FrameLayout.LayoutParams(dp(38), dp(38), Gravity.BOTTOM or Gravity.START).apply { setMargins(dp(4), 0, 0, dp(7)) })
+        addView(progress, FrameLayout.LayoutParams(-1, dp(26), Gravity.BOTTOM).apply { bottomMargin = dp(42); setMargins(dp(3), 0, dp(3), dp(42)) })
+        previewAutoHide(this, preview, transport, topControls, bottomControls, live, progress, lock)
     }.also { frame -> bindPreviewExpansion(frame, preview) { expansion = it; frame.requestLayout() } }
     fun bind(ch: Channel, start: Boolean) {
-        channel = ch; fallback.bind(ch); watermark.bind(ch); channelLogo.bind(ch)
-        progress.progress = progress.max
+        channel = ch; fallback.visibility = View.VISIBLE; watermark.visibility = View.VISIBLE
+        fallback.bind(ch); watermark.bind(ch)
         channelName.text = Catalog.label(ch)
         if (start) preview.show(ch, immediate = true)
     }
+    fun clear() { channel = null; channelName.text = ""; fallback.visibility = View.INVISIBLE; watermark.visibility = View.INVISIBLE }
     fun resetToPreview() = preview.release()
-    fun setProgress(fraction: Float) { progress.progress = (fraction.coerceIn(0f, 1f) * 1000).toInt() }
     fun isPlaying() = preview.isPlaying()
     fun resume() { channel?.let { preview.show(it, immediate = true) } }
     fun pause() = preview.release()
