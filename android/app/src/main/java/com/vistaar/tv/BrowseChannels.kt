@@ -7,6 +7,5 @@ internal fun browseChannels(channels: List<Channel>, current: Channel, freeCateg
     return channels.asSequence()
         .filter { it.id != current.id && category(it) == currentCategory }
         .distinctBy { it.id }
-        .take(20)
         .toList()
 }

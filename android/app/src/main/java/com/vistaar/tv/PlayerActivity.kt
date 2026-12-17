@@ -8,7 +8,8 @@ import android.app.PictureInPictureParams
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Rational
-import android.widget.HorizontalScrollView
+import android.animation.ValueAnimator
+import android.graphics.Rect
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -97,6 +98,15 @@ class PlayerActivity : Activity() {
     private lateinit var detailMeta: TextView
     private lateinit var detailDescription: TextView
     private lateinit var browseChannelList: LinearLayout
+    private lateinit var browseArrow: TextView
+    private var browseExpanded = true
+    private var browseAnimation: ValueAnimator? = null
+    private var previewScreenResumed = false
+    private var browsePreview: PreviewPlayer? = null
+    private data class BrowseCard(val channel: Channel, val thumbnail: FrameLayout)
+    private val browseCards = mutableListOf<BrowseCard>()
+    private var browseMatches: List<Channel> = emptyList()
+    private val selectBrowsePreview = Runnable { startBrowsePreview() }
     private lateinit var audioShortcut: View
     private var qualityPopup: android.widget.PopupWindow? = null
     private val phone get() = resources.configuration.smallestScreenWidthDp < 600
@@ -176,6 +186,7 @@ class PlayerActivity : Activity() {
         if (index < 0) return finish()
         if (phone) {
             landscapeFullscreen = b?.getBoolean("landscapeFullscreen") == true
+            browseExpanded = b?.getBoolean("browseExpanded", true) ?: true
             requestedOrientation = if (landscapeFullscreen) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
         val replaySrno = intent.getLongExtra("replaySrno", -1)
@@ -204,7 +215,7 @@ class PlayerActivity : Activity() {
                 override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                     if (tracks.groups.any { group -> (0 until group.length).any { group.getTrackFormat(it).drmInitData != null } }) stopVideoRecording()
                     updateLabels(); applySavedAudio(); if (audioStatus() != "NO_AUDIO_TRACK") noAudio.visibility = View.GONE }
-                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { updateTouchControls(); updateBuffering() }
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { updateTouchControls(); updateBuffering(); if (playWhenReady) scheduleBrowsePreview() else stopBrowsePreview() }
                 override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
                     if (pendingResume == C.TIME_UNSET || resolvedGeneration != gen || timeline.isEmpty || !this@PlayerActivity.player.isCurrentMediaItemLive) return
                     val w = timeline.getWindow(this@PlayerActivity.player.currentMediaItemIndex, androidx.media3.common.Timeline.Window())
@@ -428,13 +439,31 @@ class PlayerActivity : Activity() {
                 })
                 addView(detailMeta, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) })
                 addView(detailDescription, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-                addView(mobileText("Browse Channels", 19, bold = true), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(24) })
-                addView(HorizontalScrollView(context).apply {
-                    isHorizontalScrollBarEnabled = false
-                    browseChannelList = LinearLayout(context)
-                    addView(browseChannelList)
-                }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9) })
+                addView(LinearLayout(context).apply {
+                    gravity = Gravity.CENTER_VERTICAL; isClickable = true; isFocusable = true
+                    addView(mobileText("Browse Channels", 19, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
+                    browseArrow = mobileText("⌃", 23, Color.WHITE).apply {
+                        gravity = Gravity.CENTER; background = rr(0xCC292C33.toInt(), dp(22))
+                        rotation = if (browseExpanded) 0f else 180f
+                        contentDescription = if (browseExpanded) "Collapse Browse Channels" else "Expand Browse Channels"
+                        setOnClickListener { toggleBrowseChannels() }
+                    }
+                    addView(browseArrow, LinearLayout.LayoutParams(dp(40), dp(40)))
+                    setOnClickListener { toggleBrowseChannels() }
+                }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(24) })
+                browseChannelList = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    visibility = if (browseExpanded) View.VISIBLE else View.GONE
+                    alpha = if (browseExpanded) 1f else 0f
+                }
+                addView(browseChannelList, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9) })
             })
+        }
+        portraitDetails.setOnScrollChangeListener { _, _, _, _, _ ->
+            stopBrowsePreview()
+            if (browseExpanded && browseCards.size < browseMatches.size &&
+                portraitDetails.scrollY + portraitDetails.height >= portraitDetails.getChildAt(0).height - dp(300)) appendBrowseCards()
+            scheduleBrowsePreview()
         }
         refreshBrowseChannels()
         return LinearLayout(this).apply {
@@ -455,20 +484,130 @@ class PlayerActivity : Activity() {
 
     private fun refreshBrowseChannels() {
         if (!::browseChannelList.isInitialized) return
-        browseChannelList.removeAllViews()
-        browseChannels(channels, channels[index], Free.cats, GENRES).forEach { ch ->
-            browseChannelList.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; background = rr(N.SURFACE, dp(10)); isFocusable = true
-                addView(LogoBox(context, 120, 20, N.SURFACE).apply { bind(ch) }, LinearLayout.LayoutParams(dp(90), dp(64)))
-                addView(mobileText(Catalog.label(ch), 12, bold = true).apply { gravity = Gravity.CENTER; maxLines = 2 })
-                setOnClickListener { tune(channels.indexOfFirst { it.id == ch.id }) }
-            }, LinearLayout.LayoutParams(dp(112), dp(100)).apply { marginEnd = dp(8) })
+        stopBrowsePreview()
+        browseAnimation?.cancel(); browseAnimation = null
+        browseChannelList.layoutParams = browseChannelList.layoutParams.apply { height = ViewGroup.LayoutParams.WRAP_CONTENT }
+        browseChannelList.visibility = if (browseExpanded) View.VISIBLE else View.GONE
+        browseChannelList.alpha = if (browseExpanded) 1f else 0f
+        browseChannelList.removeAllViews(); browseCards.clear()
+        browseMatches = browseChannels(channels, channels[index], Free.cats, GENRES)
+        appendBrowseCards()
+        browseChannelList.post { scheduleBrowsePreview() }
+    }
+
+    private fun appendBrowseCards() {
+        browseMatches.drop(browseCards.size).take(12).forEach { ch ->
+            val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; isFocusable = true }
+            val thumbnail = object : FrameLayout(this) {
+                override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                    val width = View.MeasureSpec.getSize(widthMeasureSpec)
+                    super.onMeasure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(width * 9 / 16, View.MeasureSpec.EXACTLY))
+                }
+            }.apply {
+                background = rr(0xFF17191D.toInt(), dp(14)); clipRound(dp(14))
+                addView(LogoBox(context, 120, 0, 0xFF17191D.toInt()).apply { bind(ch) },
+                    FrameLayout.LayoutParams(dp(150), dp(100), Gravity.CENTER))
+                addView(mobileText("● LIVE", 10, Color.WHITE, true).apply {
+                    gravity = Gravity.CENTER; setPadding(dp(8), dp(4), dp(8), dp(4)); background = rr(N.LIVE, dp(6))
+                }, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(10), dp(10)) })
+            }
+            card.addView(thumbnail, LinearLayout.LayoutParams(-1, -2))
+            val category = if (ch.id < 0) Free.catName(ch.lang) else GENRES[ch.cat].orEmpty()
+            card.addView(LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(LogoBox(context, 42, 21, N.SURFACE).apply { clipRound(dp(21)); bind(ch) }, LinearLayout.LayoutParams(dp(42), dp(42)))
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(mobileText(Catalog.label(ch), 15, Color.WHITE, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+                    addView(mobileText("$category · V Vistaar · Live Now", 12, N.TEXT2).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END },
+                        LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+                }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(12) })
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+            card.setOnClickListener {
+                stopBrowsePreview()
+                val target = channels.indexOfFirst { it.id == ch.id }
+                if (target >= 0) { tune(target); updateTouchControls() }
+                portraitDetails.smoothScrollTo(0, 0)
+            }
+            browseCards.add(BrowseCard(ch, thumbnail))
+            browseChannelList.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(22) })
         }
+    }
+
+    private fun toggleBrowseChannels() {
+        if (!::browseChannelList.isInitialized) return
+        browseExpanded = !browseExpanded
+        stopBrowsePreview()
+        browseAnimation?.cancel()
+        browseArrow.animate().rotation(if (browseExpanded) 0f else 180f).setDuration(250).start()
+        browseArrow.contentDescription = if (browseExpanded) "Collapse Browse Channels" else "Expand Browse Channels"
+        val list = browseChannelList
+        val currentHeight = if (list.visibility == View.VISIBLE) list.height else 0
+        list.measure(View.MeasureSpec.makeMeasureSpec((list.parent as View).width - dp(32), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        val targetHeight = if (browseExpanded) list.measuredHeight else 0
+        list.visibility = View.VISIBLE
+        val startAlpha = list.alpha
+        browseAnimation = ValueAnimator.ofInt(currentHeight, targetHeight).apply {
+            duration = 250
+            addUpdateListener { animator ->
+                list.layoutParams = list.layoutParams.apply { height = animator.animatedValue as Int }
+                val fraction = animator.animatedFraction
+                list.alpha = startAlpha + ((if (browseExpanded) 1f else 0f) - startAlpha) * fraction
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(animation: android.animation.Animator) { cancelled = true }
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    if (cancelled) return
+                    list.visibility = if (browseExpanded) View.VISIBLE else View.GONE
+                    list.layoutParams = list.layoutParams.apply { height = ViewGroup.LayoutParams.WRAP_CONTENT }
+                    list.alpha = if (browseExpanded) 1f else 0f
+                    if (browseExpanded) scheduleBrowsePreview()
+                }
+            })
+            start()
+        }
+    }
+
+    private fun canPreviewBrowse(): Boolean = ::browseChannelList.isInitialized && browseExpanded &&
+        portraitPlayer && previewScreenResumed && ::player.isInitialized && player.playWhenReady &&
+        !(Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode) && !isFinishing
+
+    private fun stopBrowsePreview() {
+        ui.removeCallbacks(selectBrowsePreview)
+        browsePreview?.let { preview ->
+            preview.release()
+            (preview.view.parent as? ViewGroup)?.removeView(preview.view)
+        }
+    }
+
+    private fun scheduleBrowsePreview() {
+        ui.removeCallbacks(selectBrowsePreview)
+        if (canPreviewBrowse()) ui.postDelayed(selectBrowsePreview, 350)
+    }
+
+    private fun startBrowsePreview() {
+        if (!canPreviewBrowse()) return
+        val viewport = Rect()
+        if (!portraitDetails.getGlobalVisibleRect(viewport)) return
+        val center = viewport.centerY()
+        val selected = browseCards.mapNotNull { card ->
+            val rect = Rect()
+            if (!card.thumbnail.getGlobalVisibleRect(rect) || rect.height() < card.thumbnail.height / 2) null
+            else card to kotlin.math.abs(rect.centerY() - center)
+        }.minByOrNull { it.second }?.first ?: return
+        stopBrowsePreview()
+        val preview = browsePreview ?: PreviewPlayer(this, 426, 240, releaseOnError = true).also { browsePreview = it }
+        // Insert behind the LIVE badge; the logo remains visible until the first decoded frame.
+        selected.thumbnail.addView(preview.view, 1, FrameLayout.LayoutParams(-1, -1))
+        preview.show(selected.channel)
     }
 
     private fun updatePhoneLayout() {
         if (!::phoneRoot.isInitialized) return
         val portrait = portraitPlayer
+        if (!portrait) stopBrowsePreview() else scheduleBrowsePreview()
         videoStage.layoutParams = LinearLayout.LayoutParams(-1, if (portrait) -2 else 0, if (portrait) 0f else 1f)
         portraitControls.visibility = if (portrait) View.VISIBLE else View.GONE
         portraitDetails.visibility = if (portrait) View.VISIBLE else View.GONE
@@ -490,6 +629,7 @@ class PlayerActivity : Activity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean("landscapeFullscreen", landscapeFullscreen)
+        outState.putBoolean("browseExpanded", browseExpanded)
         super.onSaveInstanceState(outState)
     }
 
@@ -583,7 +723,7 @@ class PlayerActivity : Activity() {
 
     override fun onPictureInPictureModeChanged(active: Boolean, config: android.content.res.Configuration) {
         super.onPictureInPictureModeChanged(active, config)
-        if (active) hideBuffering(true) else updateBuffering()
+        if (active) { hideBuffering(true); stopBrowsePreview() } else { updateBuffering(); scheduleBrowsePreview() }
         showMobileControls(!active, allowUnlock = !active)
         if (active && ::swipeIndicator.isInitialized) { ui.removeCallbacks(dismissSwipe); swipeIndicator.visibility = View.GONE }
         if (active) { ui.removeCallbacks(hide); hud.visibility = View.GONE; panel.visibility = View.GONE; noAudio.visibility = View.GONE }
@@ -1081,6 +1221,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun tune(i: Int, restore: Boolean = true) {
+        stopBrowsePreview()
         hideBuffering(true)
         if (restore) saveLivePosition(true)
         stopVideoRecording()
@@ -1222,6 +1363,16 @@ class PlayerActivity : Activity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        previewScreenResumed = true
+        scheduleBrowsePreview()
+    }
+    override fun onPause() {
+        previewScreenResumed = false
+        stopBrowsePreview()
+        super.onPause()
+    }
     override fun onStop() {
         playerScreenStarted = false; hideBuffering(true)
         saveLivePosition(true)
@@ -1238,5 +1389,5 @@ class PlayerActivity : Activity() {
         if (::touchControls.isInitialized) { ui.removeCallbacks(touchTick); ui.post(touchTick) }
         updateBuffering()
     }
-    override fun onDestroy() { hideBuffering(true); super.onDestroy(); prefetcher.shutdownNow(); ui.removeCallbacksAndMessages(null); if (::player.isInitialized) player.release() }
+    override fun onDestroy() { stopBrowsePreview(); browsePreview?.close(); browsePreview = null; browseAnimation?.cancel(); hideBuffering(true); super.onDestroy(); prefetcher.shutdownNow(); ui.removeCallbacksAndMessages(null); if (::player.isInitialized) player.release() }
 }

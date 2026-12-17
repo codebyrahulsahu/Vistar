@@ -18,6 +18,13 @@ class BrowseChannelsTest {
         assertEquals(listOf(1L, 3L), browseChannels(channels, channels[4], freeCategories, genres).map { it.id })
     }
 
+    @Test fun includesEveryMatchingChannelWithoutMixingCategories() {
+        val current = ch(1, 6)
+        val matches = (2L..45L).map { ch(it, 6) }
+        val music = ch(50, 13)
+        assertEquals(matches, browseChannels(listOf(current, music) + matches, current, freeCategories, genres))
+    }
+
     @Test fun unknownAndDifferentCategoriesNeverFallBack() {
         val unknown = ch(1, 99)
         val channels = listOf(unknown, ch(2, 99), ch(-1, lang = -9), ch(-2, lang = -3), ch(3, 6))
