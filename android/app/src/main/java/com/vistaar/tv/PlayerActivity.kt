@@ -94,6 +94,79 @@ class PlayerActivity : Activity() {
     private lateinit var unlockControl: View
     private var controlsLocked = false
     private var touchVisible = true
+    private lateinit var numberHud: TextView
+    private var numberPad: View? = null
+    private var numberPadToggle: View? = null
+    private var numberInput = ""
+    private var activeChannelNumbers: List<Int> = emptyList()
+    private val finishNumberEntry = Runnable { tuneEnteredNumber() }
+    private val hideNumberHud = Runnable { if (::numberHud.isInitialized) numberHud.visibility = View.GONE }
+
+    private fun clearNumberEntry() {
+        ui.removeCallbacks(finishNumberEntry); ui.removeCallbacks(hideNumberHud); numberInput = ""
+        if (::numberHud.isInitialized) numberHud.visibility = View.GONE
+        numberPad?.visibility = View.GONE
+    }
+    private fun appendChannelDigit(digit: Int) {
+        if (digit !in 0..9 || !::numberHud.isInitialized || controlsLocked || isFinishing ||
+            (Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode)) return
+        if (numberInput.length >= 9) return
+        ui.removeCallbacks(hideNumberHud); ui.removeCallbacks(finishNumberEntry)
+        numberInput += digit.toString()
+        renderNumberInput()
+        ui.postDelayed(finishNumberEntry, 1_250)
+        resetMobileAutoHide()
+    }
+    private fun eraseChannelDigit() {
+        if (numberInput.isEmpty()) return
+        ui.removeCallbacks(finishNumberEntry); ui.removeCallbacks(hideNumberHud)
+        numberInput = numberInput.dropLast(1)
+        if (numberInput.isEmpty()) numberHud.visibility = View.GONE
+        else { renderNumberInput(); ui.postDelayed(finishNumberEntry, 1_250) }
+        resetMobileAutoHide()
+    }
+    private fun renderNumberInput() {
+        val match = matchChannelNumber(activeChannelNumbers, numberInput)
+        numberHud.text = if (match != null) "$numberInput · ${Catalog.label(channels[match])}" else numberInput
+        numberHud.visibility = View.VISIBLE
+    }
+    private fun tuneEnteredNumber() {
+        ui.removeCallbacks(finishNumberEntry)
+        if (numberInput.isEmpty() || isFinishing || isDestroyed ||
+            (Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode)) return
+        val entered = numberInput
+        val target = matchChannelNumber(activeChannelNumbers, entered)
+        numberInput = ""
+        if (target == null) numberHud.text = "$entered · Channel not found"
+        else {
+            numberHud.text = "$entered · ${Catalog.label(channels[target])}"
+            if (target != index || replay != null) switchToChannel(target)
+        }
+        numberHud.visibility = View.VISIBLE
+        ui.removeCallbacks(hideNumberHud); ui.postDelayed(hideNumberHud, 1_600)
+        resetMobileAutoHide()
+    }
+    private fun makeNumberHud() = mobileText("", 14, Color.WHITE, true).apply {
+        gravity = Gravity.CENTER; visibility = View.GONE; maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+        setPadding(dp(10), dp(6), dp(10), dp(6)); background = rr(0xD916191F.toInt(), dp(10), 0x33FFFFFF, dp(1))
+        contentDescription = "Channel number"
+        numberHud = this
+    }
+    private fun createNumberPad(): View = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL; visibility = View.GONE
+        setPadding(dp(3), dp(3), dp(3), dp(3)); background = rr(0xE016191F.toInt(), dp(10), 0x33FFFFFF, dp(1))
+        listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("⌫", "0", "OK")).forEach { entries ->
+            addView(LinearLayout(context).apply {
+                entries.forEach { label ->
+                    addView(mobileText(label, 12, Color.WHITE, true).apply {
+                        gravity = Gravity.CENTER; contentDescription = when (label) { "⌫" -> "Delete digit"; "OK" -> "Tune channel"; else -> "Digit $label" }
+                        setOnClickListener { when (label) { "⌫" -> eraseChannelDigit(); "OK" -> tuneEnteredNumber(); else -> appendChannelDigit(label.toInt()) } }
+                    }, LinearLayout.LayoutParams(0, dp(27), 1f))
+                }
+            }, LinearLayout.LayoutParams(-1, dp(27)))
+        }
+    }
+
     private var interactingWithControls = false
     private val autoHideMobile = Runnable {
         if (canAutoHideMobile()) showMobileControls(false)
@@ -284,6 +357,7 @@ class PlayerActivity : Activity() {
                 .filter { !intent.getBooleanExtra("hd", false) || it.hd } // opened from the HD tab: zap through HD only
         index = channels.indexOfFirst { it.id == want }
         if (index < 0) return finish()
+        activeChannelNumbers = channels.map { Catalog.numberOf(it.id) }
         if (phone) {
             landscapeFullscreen = b?.getBoolean("landscapeFullscreen") == true
             browseExpanded = b?.getBoolean("browseExpanded", true) ?: true
@@ -376,6 +450,7 @@ class PlayerActivity : Activity() {
             })
             if (!phone) addView(noAudio, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, px(54), px(96), 0) })
             addView(errorCard, FrameLayout.LayoutParams(-1, -1))
+            if (!phone) addView(makeNumberHud(), FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(16), dp(16), 0, 0) })
         })
         if (phone) updatePhoneLayout()
         if (replaySrno >= 0) tuneReplay(Program(replaySrno, intent.getStringExtra("replayTitle") ?: "",
@@ -623,6 +698,25 @@ class PlayerActivity : Activity() {
             landscapeControls = FrameLayout(context)
             addView(landscapeControls, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(dp(8), 0, dp(8), dp(8)) })
             addView(unlockControl, FrameLayout.LayoutParams(dp(82), dp(46), Gravity.BOTTOM or Gravity.START).apply { setMargins(dp(12), 0, 0, dp(12)) })
+            addView(makeNumberHud(), FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(8), dp(54), 0, 0) })
+            numberPad = createNumberPad()
+            addView(numberPad, FrameLayout.LayoutParams(dp(78), -2, Gravity.TOP or Gravity.END).apply { setMargins(0, dp(88), dp(6), 0) })
+            numberPadToggle = ImageView(context).apply {
+                setImageResource(R.drawable.ic_player_keypad); setColorFilter(Color.WHITE); setPadding(dp(7), dp(7), dp(7), dp(7))
+                background = rr(0x650E1014, dp(16), 0x55FFFFFF, dp(1)); contentDescription = "Toggle channel keypad"; isFocusable = true
+                setOnClickListener {
+                    numberPad?.let { it.visibility = if (it.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
+                    resetMobileAutoHide()
+                }
+            }
+            addView(numberPadToggle, FrameLayout.LayoutParams(dp(32), dp(32), Gravity.TOP or Gravity.END).apply { setMargins(0, dp(54), dp(6), 0) })
+            addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
+                // Keep the pad outside the 184dp centre-control group whenever the viewport permits.
+                val available = ((right - left - dp(184)) / 2 - dp(8)).coerceAtLeast(dp(36)).coerceAtMost(dp(90))
+                numberPad?.let { pad ->
+                    if (pad.layoutParams.width != available) pad.layoutParams = pad.layoutParams.apply { width = available }
+                }
+            }
         }
         portraitControls = FrameLayout(this)
         detailTitle = mobileText("", 23, bold = true)
@@ -867,6 +961,8 @@ class PlayerActivity : Activity() {
         val visibility = if (show && !controlsLocked) View.VISIBLE else View.GONE
         touchControls.visibility = visibility; mobileHeader.visibility = visibility; centerControls.visibility = visibility
         unlockControl.visibility = if (controlsLocked && allowUnlock) View.VISIBLE else View.GONE
+        numberPadToggle?.visibility = visibility
+        if (!show || controlsLocked) numberPad?.visibility = View.GONE
         if (!show) { qualityPopup?.dismiss(); ui.removeCallbacks(dismissSwipe); swipeIndicator.visibility = View.GONE }
         immersive = !portraitPlayer && !show && !controlsLocked && allowUnlock
         applyFullscreen()
@@ -985,7 +1081,7 @@ class PlayerActivity : Activity() {
     override fun onPictureInPictureModeChanged(active: Boolean, config: android.content.res.Configuration) {
         super.onPictureInPictureModeChanged(active, config)
         wasInPip = active
-        if (active) { hideBuffering(true); browseSnapshots?.pause(); qualityPopup?.dismiss() } else { updateBuffering(); syncBrowseSnapshots() }
+        if (active) { clearNumberEntry(); hideBuffering(true); browseSnapshots?.pause(); qualityPopup?.dismiss() } else { updateBuffering(); syncBrowseSnapshots() }
         showMobileControls(!active, allowUnlock = !active)
         if (phone && ::phoneRoot.isInitialized) {
             if (active) {
@@ -1698,6 +1794,11 @@ class PlayerActivity : Activity() {
 
     private fun switchAdjacentChannel(direction: Int) {
         val target = adjacentChannelIndex(index, channels.size, direction) ?: return
+        clearNumberEntry()
+        switchToChannel(target)
+    }
+    private fun switchToChannel(target: Int) {
+        if (target !in channels.indices) return
         saveLivePosition(true)
         cancelReconnect(); ++gen
         player.stop()
@@ -1706,9 +1807,19 @@ class PlayerActivity : Activity() {
     }
 
     /** Zaps to channel index [i]; while watching catch-up, asks first so an accidental press can't lose the viewer's place. */
-    private fun zap(i: Int) { if (replay != null) confirmSwitchToLive { tune(i) } else tune(i) }
+    private fun zap(i: Int) { clearNumberEntry(); if (replay != null) confirmSwitchToLive { tune(i) } else tune(i) }
 
     override fun onKeyDown(code: Int, e: KeyEvent): Boolean {
+        if (!controlsLocked && !panelOpen && !errorShown && (Build.VERSION.SDK_INT < 26 || !isInPictureInPictureMode)) {
+            val digit = when (code) {
+                in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> code - KeyEvent.KEYCODE_0
+                in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> code - KeyEvent.KEYCODE_NUMPAD_0
+                else -> -1
+            }
+            if (digit >= 0) { if (e.repeatCount == 0) appendChannelDigit(digit); return true }
+            if (numberInput.isNotEmpty() && (code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER || code == KeyEvent.KEYCODE_DPAD_CENTER)) { tuneEnteredNumber(); return true }
+            if (numberInput.isNotEmpty() && code == KeyEvent.KEYCODE_DEL) { eraseChannelDigit(); return true }
+        }
         if (panelOpen || errorShown) return super.onKeyDown(code, e) // let the sheet / error buttons handle focus movement
         val wasBarVisible = barVisible // before bump(): a hidden guide must not count as showing
         bump()
@@ -1729,6 +1840,7 @@ class PlayerActivity : Activity() {
     // Every exit path (back, "Back to channels", an error screen) ends here, so the caller's list can focus
     // whichever channel was actually left on -- the zapped-to one, not just the one originally tapped to get in.
     override fun finish() {
+        clearNumberEntry()
         cancelReconnect()
         leavingForChannels = true
         updatePipParams()
@@ -1742,6 +1854,7 @@ class PlayerActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         when {
+            numberPad?.visibility == View.VISIBLE -> { numberPad?.visibility = View.GONE; resetMobileAutoHide() }
             controlsLocked -> { controlsLocked = false; showMobileControls(true) }
             phone && !portraitPlayer -> togglePhoneFullscreen()
             panelOpen -> closePanel()
@@ -1763,7 +1876,7 @@ class PlayerActivity : Activity() {
         super.onPause()
     }
     override fun onStop() {
-        playerScreenStarted = false; ui.removeCallbacks(autoHideMobile); hideBuffering(true)
+        playerScreenStarted = false; clearNumberEntry(); ui.removeCallbacks(autoHideMobile); hideBuffering(true)
         saveLivePosition(true)
         stopVideoRecording()
         super.onStop(); ui.removeCallbacks(touchTick)
