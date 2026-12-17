@@ -50,11 +50,17 @@ class LiveTvActivity : Activity() {
     private lateinit var tabGenre: LinearLayout
     private lateinit var tabLang: LinearLayout
     private val ui = Handler(Looper.getMainLooper())
+    private var mobileJio: MobileJioTv? = null
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         Store.init(this)
         if (!Store.hasAccess) { startActivity(Intent(this, SplashActivity::class.java)); finish(); return }
+        if (resources.configuration.smallestScreenWidthDp < 600 && portraitMode) {
+            mobileJio = MobileJioTv(this, b)
+            setContentView(mobileJio!!.view)
+            return
+        }
         header = Header(this, LiveTvActivity::class.java)
         byGenre = Store.prefs.getBoolean("liveByGenre", true)
         backdrop = ArtView(this).apply { alpha = 0.28f }
@@ -75,7 +81,15 @@ class LiveTvActivity : Activity() {
         }
         val scheduleBtn = LinearLayout(this).apply {
             gravity = Gravity.CENTER; focusSkin(px(14), N.HAIR, 1.04f); setPadding(px(28), 0, px(28), 0)
-            addView(txt("Schedule", 22, N.TEXT2, 500, tag = "p")); setOnClickListener { goTo(GuideActivity::class.java) }
+            addView(txt("Schedule", 22, N.TEXT2, 500, tag = "p")); setOnClickListener {
+                val ch = previewCh ?: return@setOnClickListener
+                if (resources.configuration.smallestScreenWidthDp < 600 && portraitMode) {
+                    startActivity(Intent(this@LiveTvActivity, ScheduleActivity::class.java)
+                        .putExtra("id", ch.id).putExtra("name", ch.name).putExtra("logo", ch.logo)
+                        .putExtra("language", ch.lang).putExtra("hd", ch.hd).putExtra("category", ch.cat)
+                        .putExtra("ids", channels.map { it.id }.toLongArray()))
+                } else goTo(GuideActivity::class.java)
+            }
         }
         val artBox = FrameLayout(this).apply {
             clipRound(px(24))
@@ -135,19 +149,24 @@ class LiveTvActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (!Store.hasAccess) return
+        mobileJio?.let { it.resume(); return }
         Catalog.onChange = { refresh() }
         previewCh?.let { pp.show(it) }
         Catalog.start(false); refresh()
     }
 
-    override fun onPause() { super.onPause(); Catalog.onChange = null; pp.release() }
+    override fun onPause() { super.onPause(); if (mobileJio != null) mobileJio?.pause() else { Catalog.onChange = null; pp.release() } }
+    override fun onSaveInstanceState(out: Bundle) { mobileJio?.save(out); super.onSaveInstanceState(out) }
+    override fun onDestroy() { mobileJio?.close(); mobileJio = null; super.onDestroy() }
 
     private fun play(ch: Channel) { startActivityForResult(Intent(this, PlayerActivity::class.java).putExtra("id", ch.id).putExtra("ids", channels.map { it.id }.toLongArray()), REQ_PLAY) }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
         super.onActivityResult(req, res, data)
-        if (req == REQ_PLAY) data?.getLongExtra("id", -1)?.let { if (it >= 0) chList.focusPosition(channels.indexOfFirst { c -> c.id == it }) }
+        if (req == REQ_PLAY) data?.getLongExtra("id", -1)?.let { id ->
+            if (id >= 0) { if (mobileJio != null) mobileJio?.select(id) else chList.focusPosition(channels.indexOfFirst { c -> c.id == id }) }
+        }
     }
 
     private fun refresh() {

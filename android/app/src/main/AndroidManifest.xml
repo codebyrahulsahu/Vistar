@@ -38,6 +38,7 @@
             android:exported="false"
             android:windowSoftInputMode="stateHidden|adjustPan" />
         <activity android:name=".LiveTvActivity" android:exported="false" />
+        <activity android:name=".ScheduleActivity" android:exported="false" />
         <activity android:name=".FreeTvActivity" android:exported="false" />
         <activity android:name=".HdTvActivity" android:exported="false" />
         <activity android:name=".LanguageActivity" android:exported="false" />

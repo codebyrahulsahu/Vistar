@@ -243,6 +243,14 @@ class LogoBox(private val ctx: Context, size: Int, radius: Int, fill: Int = 0xFF
         val c = ctx.px((size / 3).coerceIn(16, 32))
         addView(crown, LayoutParams(c, c, Gravity.TOP or Gravity.END).apply { setMargins(0, ctx.px(2), ctx.px(2), 0) })
     }
+    /** Uses an already-cached logo when available without starting a download. */
+    fun bindCached(ch: Channel) {
+        crown.visibility = if (ch.premium) View.VISIBLE else View.GONE
+        ini.text = ch.name.split(' ').filter { it.isNotEmpty() }.take(2).joinToString("") { it.first().uppercase() }
+        val bitmap = Images.cached(ch.logo)
+        img.setImageBitmap(bitmap)
+        ini.visibility = if (bitmap == null) View.VISIBLE else View.GONE
+    }
     fun bind(ch: Channel) {
         crown.visibility = if (ch.premium) View.VISIBLE else View.GONE
         ini.text = ch.name.split(' ').filter { it.isNotEmpty() }.take(2).joinToString("") { it.first().uppercase() }

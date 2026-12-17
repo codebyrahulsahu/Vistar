@@ -150,6 +150,9 @@ object Images {
     private val http = OkHttpClient()
     private val main = Handler(Looper.getMainLooper())
 
+    /** Memory-only lookup for local-first screens; never starts a network request. */
+    fun cached(url: String?): Bitmap? = if (url.isNullOrEmpty()) null else cache.get(url)
+
     fun load(view: ImageView, url: String?, done: (Boolean) -> Unit = {}) {
         view.setTag(R.id.img_url, url); view.setImageDrawable(null) // not view.tag: callers look views up by tag
         if (url.isNullOrEmpty()) return done(false)
