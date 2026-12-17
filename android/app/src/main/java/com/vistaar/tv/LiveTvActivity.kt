@@ -61,7 +61,7 @@ class LiveTvActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         Store.init(this)
-        if (resources.configuration.smallestScreenWidthDp < 600 && portraitMode) {
+        if (portraitMode) {
             mobileJio = MobileJioTv(this, b)
             setContentView(mobileJio!!.view)
             return
