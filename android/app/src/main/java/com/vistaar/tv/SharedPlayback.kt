@@ -54,6 +54,13 @@ object SharedPlayback {
     }
 
     @Synchronized
+    fun abandonHandoff() {
+        handoffPending = false
+        previewChannelId = -1L
+        previewResolved = null
+    }
+
+    @Synchronized
     fun clearPreview() {
         if (handoffPending) return
         previewChannelId = -1L
