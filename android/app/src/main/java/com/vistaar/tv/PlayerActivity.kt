@@ -117,6 +117,11 @@ class PlayerActivity : Activity() {
     private lateinit var portraitDetails: android.widget.ScrollView
     private lateinit var detailTitle: TextView
     private lateinit var detailMeta: TextView
+    private lateinit var detailEpgRow: LinearLayout
+    private lateinit var detailEpgText: TextView
+    private lateinit var reminderBell: ImageView
+    private var pendingShowReminder: Pair<Long, Program>? = null
+    private val reminderPermissionCode = 806
     private lateinit var detailDescription: TextView
     private lateinit var browseChannelList: LinearLayout
     private lateinit var browseArrow: TextView
@@ -507,6 +512,17 @@ class PlayerActivity : Activity() {
         portraitControls = FrameLayout(this)
         detailTitle = mobileText("", 23, bold = true)
         detailMeta = mobileText("", 14, N.TEXT2)
+        detailEpgText = mobileText("", 12, N.TEXT2).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+        reminderBell = ImageView(this).apply {
+            setImageResource(R.drawable.ic_reminder); setColorFilter(N.TEXT2); setPadding(dp(8), dp(8), dp(8), dp(8))
+            contentDescription = "Set show reminder"; isFocusable = true
+            setOnClickListener { toggleShowReminder() }
+        }
+        detailEpgRow = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; visibility = View.GONE
+            addView(detailEpgText, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(reminderBell, LinearLayout.LayoutParams(dp(36), dp(36)))
+        }
         detailDescription = mobileText("", 15, N.TEXT2)
         portraitDetails = android.widget.ScrollView(this).apply {
             addView(LinearLayout(context).apply {
@@ -515,6 +531,7 @@ class PlayerActivity : Activity() {
                     gravity = Gravity.CENTER_VERTICAL; addView(detailTitle, LinearLayout.LayoutParams(0, -2, 1f)); addView(mobileBadge())
                 })
                 addView(detailMeta, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) })
+                addView(detailEpgRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) })
                 addView(detailDescription, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
                 addView(LinearLayout(context).apply {
                     gravity = Gravity.CENTER_VERTICAL; isClickable = true; isFocusable = true
@@ -773,6 +790,13 @@ class PlayerActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == audioRequestCode) requestRecordingConsent()
+        if (requestCode == reminderPermissionCode) {
+            val pending = pendingShowReminder; pendingShowReminder = null
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED && pending != null &&
+                channels.getOrNull(index)?.id == pending.first && upcoming?.start == pending.second.start) {
+                scheduleShowReminder(pending.first, pending.second)
+            }
+        }
     }
 
     @Deprecated("Deprecated in Java")
@@ -825,6 +849,43 @@ class PlayerActivity : Activity() {
         if (active) { ui.removeCallbacks(hide); hud.visibility = View.GONE; panel.visibility = View.GONE; noAudio.visibility = View.GONE }
     }
 
+    private fun updateEpgRow(ch: Channel) {
+        if (!::detailEpgRow.isInitialized) return
+        val now = System.currentTimeMillis()
+        val current = program?.takeIf { replay == null && now in it.start until it.end }
+        val next = upcoming?.takeIf { replay == null && it.start > now }
+        val parts = listOfNotNull(current?.let { "Now: ${it.title}" }, next?.let { "Next: ${it.title} (${fmt(it.start)})" })
+        detailEpgRow.visibility = if (parts.isEmpty()) View.GONE else View.VISIBLE
+        detailEpgText.text = parts.joinToString(" · ")
+        reminderBell.visibility = if (next == null) View.GONE else View.VISIBLE
+        val saved = next != null && ShowReminders.contains(this, ch.id, next.start)
+        reminderBell.setColorFilter(if (saved) Color.WHITE else N.TEXT2)
+        reminderBell.contentDescription = if (saved) "Cancel show reminder" else "Set show reminder"
+    }
+
+    private fun toggleShowReminder() {
+        val ch = channels.getOrNull(index) ?: return
+        val show = upcoming?.takeIf { replay == null } ?: return
+        if (ShowReminders.contains(this, ch.id, show.start)) {
+            ShowReminders.cancel(this, ch.id, show.start); updateEpgRow(ch); return
+        }
+        if (reminderFireAt(show.start, System.currentTimeMillis()) == null) {
+            Toast.makeText(this, "Too late to set a five-minute reminder", Toast.LENGTH_SHORT).show(); return
+        }
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            pendingShowReminder = ch.id to show
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), reminderPermissionCode)
+        } else scheduleShowReminder(ch.id, show)
+    }
+
+    private fun scheduleShowReminder(id: Long, show: Program) {
+        val ch = channels.getOrNull(index)?.takeIf { it.id == id } ?: return
+        if (!ShowReminders.schedule(this, id, Catalog.label(ch), show)) {
+            Toast.makeText(this, "Could not set reminder", Toast.LENGTH_SHORT).show()
+        }
+        updateEpgRow(ch)
+    }
+
     private fun updateTouchControls() {
         if (!::playPauseButton.isInitialized || !::player.isInitialized) return
         val playing = player.playWhenReady
@@ -842,6 +903,7 @@ class PlayerActivity : Activity() {
             val kisan = ch.name.equals("DD Kisan", true)
             val category = if (kisan) "Agriculture & Rural Development" else if (ch.id < 0) Free.catName(ch.lang) else GENRES[ch.cat].orEmpty()
             detailMeta.text = listOf("${index + 1}/${channels.size}", category, "V Vistaar").filter { it.isNotEmpty() }.joinToString(" · ")
+            updateEpgRow(ch)
             detailDescription.text = if (kisan) "Live broadcast of agricultural news, farming techniques, and rural programs." else ""
             detailDescription.visibility = if (kisan) View.VISIBLE else View.GONE
         }
@@ -1342,6 +1404,7 @@ class PlayerActivity : Activity() {
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setPreferredAudioLanguages(*prefer.toTypedArray()).build()
         }
         hideError(); lastId = ch.id; program = null; upcoming = null; replay = null
+        updateTouchControls()
         resolvingLive = true
         updateBuffering()
         pendingResume = if (restore) LiveDiskCache.position(ch) else C.TIME_UNSET
@@ -1356,6 +1419,7 @@ class PlayerActivity : Activity() {
                 runOnUiThread {
                     if (g != gen) return@runOnUiThread
                     program = cur; upcoming = nxt; Catalog.pushRecent(ch.id)
+                    updateTouchControls()
                     resolvedGeneration = g
                     player.setMediaSource(Streams.source(ch, play, cur?.srno ?: 0, persistLive = true))
                     player.prepare()
