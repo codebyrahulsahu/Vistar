@@ -25,6 +25,21 @@ class XmltvMatchingTest {
         assertEquals("ndtv", normalizeXmltvName("NDTV"))
         assertEquals("9x jalwa", normalizeXmltvName("9X Jalwa HD"))
     }
+    @Test fun matchesJioAndFreeCopiesFromRealWorldFeedNames() {
+        val free = Channel(-1, "9XM", 0, -1, false, "", tvgId = "9XM.in")
+        val jio = Channel(101, "9XM", 0, 1, false, "")
+        val magic = Channel(102, "Big Magic", 0, 1, false, "")
+        val matcher = XmltvChannelMatcher(listOf(free, jio, magic))
+        assertEquals(listOf(-1L, 101L), matcher.match("9XM.in@SD", listOf("9XM")))
+        assertEquals(listOf(102L), matcher.match("BigMagic.in@SD", listOf("Big Magic")))
+        assertEquals(listOf(102L), matcher.match("JIO_102", listOf("Renamed channel")))
+        assertEquals(listOf(-1L, 101L), matcher.match("9XM.IN", listOf("9XM")))
+    }
+    @Test fun nameFallbackIgnoresPunctuationAndSpacing() {
+        val matcher = XmltvChannelMatcher(listOf(Channel(2, "Big Magic", 0, 0, false, "")))
+        assertEquals(listOf(2L), matcher.match("unknown", listOf("Big-Magic HD")))
+    }
+
     @Test fun headerSourcePriorityAndList() {
         assertEquals(listOf("https://one.test/epg.xml", "https://two.test/epg.xml"), xmltvHeaderUrls("#EXTM3U x-tvg-url=\"https://one.test/epg.xml, https://two.test/epg.xml\"\n#EXTINF:-1,TV"))
     }

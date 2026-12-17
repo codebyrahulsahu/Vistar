@@ -130,9 +130,11 @@ object Catalog {
         val a = org.json.JSONArray()
         c.forEach { a.put(org.json.JSONObject().put("i", it.id).put("n", it.name).put("o", it.order).put("l", it.lang).put("h", it.hd).put("g", it.logo).put("c", it.cat).put("p", it.premium)) }
         Store.prefs.edit().putString("chlist", a.toString()).apply()
+        EpgSync.enqueueInitial(Store.appContext, replace = true)
     }
 
-    private fun loadSaved(): List<Channel> = try {
+    /** Background-safe snapshot of the last locally saved Jio catalogue for XMLTV matching. */
+    internal fun loadSaved(): List<Channel> = try {
         val a = org.json.JSONArray(Store.prefs.getString("chlist", "[]"))
         (0 until a.length()).map { a.getJSONObject(it) }.map {
             Channel(it.getLong("i"), it.getString("n"), it.getInt("o"), it.getInt("l"), it.getBoolean("h"), it.getString("g"), cat = it.getInt("c"), premium = it.getBoolean("p"))
