@@ -20,7 +20,7 @@ private val defaultMobileTabs = listOf(
     MobileTab("TV", FreeTvActivity::class.java, R.drawable.ic_tab_tv),
     MobileTab("Favourites", FavoritesActivity::class.java, R.drawable.ic_star_outline)
 )
-internal val mobileTabs: List<MobileTab> get() = Order.arrange(defaultMobileTabs + if (CustomPlaylist.url.isNotEmpty()) listOf(MobileTab(CustomPlaylist.label, CustomTvActivity::class.java, R.drawable.ic_tab_tv)) else emptyList(), "mobile-tabs") { it.target.name }
+internal val mobileTabs: List<MobileTab> get() = Order.arrange(defaultMobileTabs + (0 until CustomPlaylist.SLOT_COUNT).filter { CustomPlaylist.url(it).isNotEmpty() }.map { MobileTab(CustomPlaylist.label(it), customTvTarget(it), R.drawable.ic_tab_tv) }, "mobile-tabs") { it.target.name }
 
 /** Keep tab activities in the task when possible; no activity animation moves the chrome. */
 internal fun Activity.switchMobileTab(current: Class<*>, target: Class<*>) {
@@ -53,7 +53,7 @@ internal class MobileTabBar(private val activity: Activity, private val current:
     private var motion: ValueAnimator? = null
     private var tabRow: LinearLayout? = null
     private val playlistListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == "customPlaylistUrl" || key == "customPlaylistLabel") rebuildTabs()
+        if (CustomPlaylist.isPreferenceKey(key)) rebuildTabs()
     }
     init {
         tag = TAB_BAR_TAG

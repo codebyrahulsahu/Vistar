@@ -48,7 +48,7 @@ internal fun Activity.splitTvNav(current: Class<*>, refresh: (() -> Unit)? = nul
             scroller.post { selected?.let { scroller.scrollTo((it.left - scroller.width / 3).coerceAtLeast(0), 0) } }
         }
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == "customPlaylistUrl" || key == "customPlaylistLabel") rebuild()
+            if (CustomPlaylist.isPreferenceKey(key)) rebuild()
         }
         addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) { Store.prefs.registerOnSharedPreferenceChangeListener(listener) }

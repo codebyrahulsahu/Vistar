@@ -433,13 +433,20 @@ internal fun Activity.goTo(cls: Class<*>) {
     if (this !is HomeActivity) finish()
 }
 
+/** Stable identity keeps multiple custom tabs distinct even if their labels match or change. */
+private fun headerTabId(label: String, target: Class<*>): String = when {
+    (0 until CustomPlaylist.SLOT_COUNT).any { customTvTarget(it) == target } -> target.name
+    label == "TV" -> "Free TV"
+    else -> label
+}
+
 /** The header tabs this viewer has, in their saved order. Free-only mode has no Jio channels or guide. */
 internal fun navTabs(): List<Pair<String, Class<out Activity>>> {
     val tabs: List<Pair<String, Class<out Activity>>> = listOf("Home" to HomeActivity::class.java,
         "Jio TV" to LiveTvActivity::class.java, "TV" to FreeTvActivity::class.java,
         "Favourites" to FavoritesActivity::class.java) +
-        if (CustomPlaylist.url.isNotEmpty()) listOf(CustomPlaylist.label to CustomTvActivity::class.java) else emptyList()
-    return Order.arrange(tabs, "tabs") { if (it.first == "TV") "Free TV" else it.first }
+        (0 until CustomPlaylist.SLOT_COUNT).filter { CustomPlaylist.url(it).isNotEmpty() }.map { CustomPlaylist.label(it) to customTvTarget(it) }
+    return Order.arrange(tabs, "tabs") { headerTabId(it.first, it.second) }
 }
 
 /** The tab to open on: the one chosen in Settings, or Home while that one isn't available (Jio TV and Guide when signed out). */
@@ -481,7 +488,7 @@ class Header(private val a: Activity, private val current: Class<*>) {
                 Order.save("tabs", (1 until childCount).mapNotNull { names[getChildAt(it)] }); v.requestFocus()
             }, { }, a.px(26), { getChildAt(it) })
             navTabs().forEach { (l, c) ->
-                val v = item(l, 0, c); names[v] = l
+                val v = item(l, 0, c); names[v] = headerTabId(l, c)
                 v.setOnLongClickListener { mover.begin(a, indexOfChild(v)) }
                 v.setOnKeyListener { _, code, e -> mover.key(indexOfChild(v), code, e) }
                 addView(v, LinearLayout.LayoutParams(-2, a.px(52)).apply { marginStart = a.px(4) })

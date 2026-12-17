@@ -49,6 +49,10 @@
         <activity android:name=".PlaylistActivity" android:exported="false" />
         <activity android:name=".CustomPlaylistSettingsActivity" android:exported="false" />
         <activity android:name=".CustomTvActivity" android:exported="false" />
+        <activity android:name=".CustomTv2Activity" android:exported="false" />
+        <activity android:name=".CustomTv3Activity" android:exported="false" />
+        <activity android:name=".CustomTv4Activity" android:exported="false" />
+        <activity android:name=".CustomTv5Activity" android:exported="false" />
         <activity android:name=".GuideActivity" android:exported="false" />
         <activity android:name=".FavoritesActivity" android:exported="false" />
         <activity android:name=".SearchActivity" android:exported="false" android:windowSoftInputMode="adjustResize|stateAlwaysVisible" />
