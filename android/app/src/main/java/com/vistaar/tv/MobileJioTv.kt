@@ -1,20 +1,16 @@
 package com.vistaar.tv
 
 import android.content.Intent
-import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.os.Bundle
-import android.os.SystemClock
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewConfiguration
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -26,7 +22,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 /** Keeps double taps confined to the same channel and the system double-tap interval. */
 internal class ChannelTapTracker(private val timeoutMs: Long) {
@@ -40,7 +35,7 @@ internal class ChannelTapTracker(private val timeoutMs: Long) {
     }
 }
 
-/** Portrait three-column Jio TV browser. Data and preview artwork are read from local caches only. */
+/** Portrait Jio TV browser with a live preview above the category and channel lists. */
 internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val livePreview = PreviewPlayer(activity, releaseOnError = true)
@@ -74,64 +69,41 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
     private val bar = android.widget.ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; progressTintList = android.content.res.ColorStateList.valueOf(N.LIVE) }
     private fun dp(n: Int) = activity.mobileDp(n)
     private fun text(value: String, size: Int, color: Int = N.TEXT, bold: Boolean = false) = activity.mobileText(value, size, color, bold)
-    private val nav = listOf("Home" to HomeActivity::class.java, "Jio TV" to LiveTvActivity::class.java, "TV" to FreeTvActivity::class.java, "Favourites" to FavoritesActivity::class.java)
 
     val view: View = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK)
-        addView(LinearLayout(context).apply {
-            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), 0, dp(8), 0)
-            addView(BrandMark(context), LinearLayout.LayoutParams(dp(28), dp(28)))
-            addView(text("Vistaar", 20, Color.WHITE, true), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
-            fun button(res: Int, label: String, target: Class<*>) = ImageView(context).apply {
-                setImageResource(res); setColorFilter(Color.WHITE); setPadding(dp(10), dp(10), dp(10), dp(10)); contentDescription = label
-                setOnClickListener { activity.startActivity(Intent(activity, target)) }
-            }
-            addView(button(R.drawable.ic_search, "Search", SearchActivity::class.java), LinearLayout.LayoutParams(dp(44), dp(44)))
-            addView(button(R.drawable.ic_settings, "Settings", SettingsActivity::class.java), LinearLayout.LayoutParams(dp(44), dp(44)))
-        }, LinearLayout.LayoutParams(-1, dp(54)))
-        addView(HorizontalScrollView(context).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(LinearLayout(context).apply {
-                gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), 0, dp(8), 0)
-                nav.forEach { (title, target) ->
-                    addView(text(title, 12, if (title == "Jio TV") Color.WHITE else N.TEXT2, true).apply {
-                        gravity = Gravity.CENTER; setPadding(dp(12), 0, dp(12), 0); background = rr(if (title == "Jio TV") N.SEL else N.SURFACE2, dp(14))
-                        setOnClickListener { if (title != "Jio TV") activity.startActivity(Intent(activity, target)) }
-                    }, LinearLayout.LayoutParams(-2, dp(38)).apply { marginEnd = dp(5) })
-                }
-            })
-        }, LinearLayout.LayoutParams(-1, dp(46)))
+        addView(activity.splitTvNav(LiveTvActivity::class.java))
         addView(FrameLayout(context).apply {
-          addView(LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL; setPadding(dp(4), dp(4), dp(4), 0)
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
+                addView(previewPanel(), LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), dp(4), dp(12), dp(6)) })
                 addView(LinearLayout(context).apply {
-                    genreTab.gravity = Gravity.CENTER; languageTab.gravity = Gravity.CENTER
-                    genreTab.setOnClickListener { switchMode(true) }; languageTab.setOnClickListener { switchMode(false) }
-                    addView(genreTab, LinearLayout.LayoutParams(0, dp(38), 1f)); addView(languageTab, LinearLayout.LayoutParams(0, dp(38), 1f))
-                })
-                categoryList.layoutManager = LinearLayoutManager(context); categoryList.adapter = categories; categoryList.itemAnimator = null
-                addView(categoryList, LinearLayout.LayoutParams(-1, 0, 1f))
-            }, LinearLayout.LayoutParams(0, -1, 0.95f))
-            channelList.layoutManager = LinearLayoutManager(context); channelList.adapter = channelAdapter; channelList.itemAnimator = null
-            channelList.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-                override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
-                    if (newState != RecyclerView.SCROLL_STATE_IDLE) channelTaps.reset()
-                }
-            })
-            addView(channelList, LinearLayout.LayoutParams(0, -1, 1.55f).apply { marginStart = dp(3) })
-            addView(ScrollView(context).apply {
-                isVerticalScrollBarEnabled = false
-                addView(previewPanel())
-            }, LinearLayout.LayoutParams(0, -1, 1.20f).apply { marginStart = dp(4) })
-          }, FrameLayout.LayoutParams(-1, -1))
-          addView(signIn.view, FrameLayout.LayoutParams(-1, -1))
+                    orientation = LinearLayout.HORIZONTAL
+                    addView(LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        addView(LinearLayout(context).apply {
+                            genreTab.gravity = Gravity.CENTER; languageTab.gravity = Gravity.CENTER
+                            genreTab.setOnClickListener { switchMode(true) }; languageTab.setOnClickListener { switchMode(false) }
+                            addView(genreTab, LinearLayout.LayoutParams(0, dp(38), 1f)); addView(languageTab, LinearLayout.LayoutParams(0, dp(38), 1f))
+                        })
+                        categoryList.layoutManager = LinearLayoutManager(context); categoryList.adapter = categories; categoryList.itemAnimator = null
+                        addView(categoryList, LinearLayout.LayoutParams(-1, 0, 1f))
+                    }, LinearLayout.LayoutParams(0, -1, .34f))
+                    channelList.layoutManager = LinearLayoutManager(context); channelList.adapter = channelAdapter; channelList.itemAnimator = null
+                    channelList.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                        override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                            if (newState != RecyclerView.SCROLL_STATE_IDLE) channelTaps.reset()
+                        }
+                    })
+                    addView(channelList, LinearLayout.LayoutParams(0, -1, .66f).apply { marginStart = dp(4) })
+                }, LinearLayout.LayoutParams(-1, 0, 1f).apply { setMargins(dp(6), 0, dp(6), 0) })
+            }, FrameLayout.LayoutParams(-1, -1))
+            addView(signIn.view, FrameLayout.LayoutParams(-1, -1))
         }, LinearLayout.LayoutParams(-1, 0, 1f))
     }
 
     private fun previewPanel() = LinearLayout(activity).apply {
-        orientation = LinearLayout.VERTICAL; setPadding(dp(4), dp(4), dp(4), dp(8)); background = rr(N.SURFACE2, dp(10))
+        orientation = LinearLayout.VERTICAL
         val fullScreen = text("Full screen", 10, Color.WHITE, true).apply {
             gravity = Gravity.CENTER; background = rr(N.SURFACE, dp(8)); setPadding(dp(6), 0, dp(6), 0)
             val playIcon = androidx.core.content.ContextCompat.getDrawable(context, R.drawable.ic_play)?.mutate()
@@ -166,16 +138,16 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
                 }
                 setImageResource(R.drawable.ic_preview_muted)
             }
-            addView(mute, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.START).apply { setMargins(dp(4), dp(4), 0, 0) })
+            addView(mute, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.END).apply { setMargins(0, dp(4), dp(4), 0) })
             addView(fullScreen, FrameLayout.LayoutParams(-2, dp(20), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(2) })
             previewAutoHide(this, mute, fullScreen)
             addView(text("LIVE", 9, Color.WHITE, true).apply { setPadding(dp(4), dp(2), dp(4), dp(2)); background = rr(N.LIVE, dp(4)) },
-                FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, dp(4), dp(4), 0) })
+                FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(4), dp(4), 0, 0) })
         }
         addView(art, LinearLayout.LayoutParams(-1, -2))
-        addView(previewTag, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
-        addView(previewName, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
-        addView(previewShow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        addView(previewName, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        addView(previewShow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        addView(previewTag, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
         addView(previewTime, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
         addView(bar, LinearLayout.LayoutParams(-1, dp(3)).apply { topMargin = dp(5) })
         addView(previewDesc, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
@@ -219,15 +191,18 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
     }
     fun restorePlayerChannel(id: Long) {
         val pos = filtered.indexOfFirst { it.id == id }
-        if (pos >= 0) { select(id); channelList.smoothScrollToPosition(pos) }
+        if (pos >= 0) select(id)
     }
-    fun select(id: Long) { if (filtered.any { it.id == id }) { selectedId = id; channelAdapter.notifyDataSetChanged(); selected()?.let(::bindPreview) } }
-    private fun bindPreview(ch: Channel) {
+    fun select(id: Long, immediate: Boolean = false) {
+        val position = filtered.indexOfFirst { it.id == id }
+        if (position >= 0) { selectedId = id; channelAdapter.notifyDataSetChanged(); selected()?.let { bindPreview(it, immediate) }; channelList.smoothScrollToPosition(position) }
+    }
+    private fun bindPreview(ch: Channel, immediate: Boolean = false) {
         SelectedChannel.id = ch.id
         previewJob?.cancel(); snapshotJob?.cancel(); image.setImageDrawable(null); previewLogo.bind(ch)
-        if (active && previewChannelId != ch.id) { previewChannelId = ch.id; livePreview.show(ch) }
+        if (active && (previewChannelId != ch.id || immediate)) { previewChannelId = ch.id; livePreview.show(ch, immediate) }
         previewName.text = "${Catalog.numberOf(ch.id)} · ${Catalog.label(ch)}"
-        previewTag.text = listOfNotNull(langName(ch.lang), if (ch.hd) "HD" else null).joinToString(" · ")
+        previewTag.text = listOfNotNull("Jio TV", langName(ch.lang), if (ch.hd) "HD" else null).joinToString(" · ")
         previewShow.text = ""; previewTime.text = ""; previewDesc.text = ""; bar.progress = 0
         previewJob = scope.launch {
             try {
@@ -249,25 +224,29 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
 
     private inner class CategoryAdapter : RecyclerView.Adapter<CategoryAdapter.Holder>() {
         var items = listOf<Triple<Int, String, Int>>()
-        inner class Holder(val label: TextView) : RecyclerView.ViewHolder(label)
+        inner class Holder(val row: LinearLayout) : RecyclerView.ViewHolder(row)
         override fun getItemCount() = items.size
-        override fun onCreateViewHolder(parent: ViewGroup, type: Int): Holder = Holder(text("", 11, N.TEXT2).apply { minHeight = dp(42); gravity = Gravity.CENTER_VERTICAL; setPadding(dp(5), dp(4), dp(3), dp(4)); maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
+        override fun onCreateViewHolder(parent: ViewGroup, type: Int): Holder = Holder(activity.splitCategoryRow().apply {
+            layoutParams = RecyclerView.LayoutParams(-1, dp(46)).apply { bottomMargin = dp(4) }
+        })
         override fun onBindViewHolder(h: Holder, pos: Int) {
-            val c = items[pos]; h.label.text = "${c.second}  ${c.third}"; h.label.background = rr(if (category == c.first) N.SEL else Color.TRANSPARENT, dp(8))
-            h.label.setOnClickListener { channelTaps.reset(); category = c.first; refresh(); channelList.scrollToPosition(0) }
+            val c = items[pos]
+            h.row.bindSplitCategory(c.second, c.third.toString(), category == c.first)
+            h.row.setOnClickListener { channelTaps.reset(); category = c.first; refresh(); channelList.scrollToPosition(0) }
         }
     }
     private inner class ChannelAdapter : RecyclerView.Adapter<ChannelAdapter.Holder>() {
         inner class Holder(val row: LinearLayout, val num: TextView, val logo: LogoBox, val name: TextView, val programme: TextView, val progress: android.widget.ProgressBar) : RecyclerView.ViewHolder(row) { var job: Job? = null }
         override fun getItemCount() = filtered.size
         override fun onCreateViewHolder(parent: ViewGroup, type: Int): Holder {
-            val num = text("", 9, N.MUTED); val logo = LogoBox(activity, 24, 6, N.SURFACE)
-            val name = text("", 11, Color.WHITE, true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
-            val programme = text("", 9, N.MUTED).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+            val num = text("", 11, N.MUTED); val logo = LogoBox(activity, 34, 8, N.SURFACE)
+            val name = text("", 12, Color.WHITE, true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
+            val programme = text("", 10, N.MUTED).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
             val progress = android.widget.ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; progressTintList = android.content.res.ColorStateList.valueOf(N.LIVE) }
             val row = LinearLayout(activity).apply {
-                gravity = Gravity.CENTER_VERTICAL; setPadding(dp(3), dp(5), dp(3), dp(5)); minimumHeight = dp(56)
-                addView(num, LinearLayout.LayoutParams(dp(22), -2)); addView(logo, LinearLayout.LayoutParams(dp(24), dp(24)))
+                gravity = Gravity.CENTER_VERTICAL; setPadding(dp(7), dp(5), dp(7), dp(5)); minimumHeight = dp(58)
+                layoutParams = RecyclerView.LayoutParams(-1, -2).apply { bottomMargin = dp(5) }
+                addView(num, LinearLayout.LayoutParams(dp(26), -2)); addView(logo, LinearLayout.LayoutParams(dp(34), dp(34)))
                 addView(LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; addView(name); addView(programme); addView(progress, LinearLayout.LayoutParams(-1, dp(2)).apply { topMargin = dp(3) }) },
                     LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(4) })
                 addView(text("LIVE", 8, Color.WHITE, true).apply { setPadding(dp(3), dp(2), dp(3), dp(2)); background = rr(N.LIVE, dp(4)) }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(2) })
@@ -276,10 +255,9 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
         }
         override fun onBindViewHolder(h: Holder, pos: Int) {
             h.job?.cancel(); val ch = filtered[pos]
-            h.num.text = Catalog.numberOf(ch.id).toString(); h.logo.bindCached(ch); h.name.text = Catalog.label(ch); h.programme.text = ""; h.progress.progress = 0
-            h.row.background = rr(if (ch.id == selectedId) N.SEL else Color.TRANSPARENT, dp(8)); h.row.setOnClickListener {
-                if (channelTaps.tap(ch.id, SystemClock.uptimeMillis())) play(ch) else select(ch.id)
-            }
+            h.num.text = Catalog.numberOf(ch.id).toString(); h.logo.bindCached(ch); h.name.text = Catalog.label(ch); h.programme.text = listOfNotNull(langName(ch.lang), if (ch.hd) "HD" else null).joinToString(" · "); h.progress.progress = 0
+            h.row.background = rr(if (ch.id == selectedId) N.SEL else N.SURFACE2, dp(10), N.HAIR, dp(1))
+            h.row.setOnClickListener { select(ch.id, immediate = true) }
             h.job = scope.launch {
                 try {
                     val dao = withContext(Dispatchers.IO) { XmltvDatabase.get(activity).programmes() }
@@ -287,7 +265,7 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
                         if (h.bindingAdapterPosition == RecyclerView.NO_POSITION || filtered.getOrNull(h.bindingAdapterPosition)?.id != ch.id) return@collect
                         val now = System.currentTimeMillis()
                         val show = selectXmltvWindow(rows.map { Program(0, it.title, "", it.startTimeMs, it.stopTimeMs, it.description) }, now).current
-                        h.programme.text = show?.title.orEmpty(); h.progress.progress = show?.let { ((now - it.start) * 100 / (it.end - it.start).coerceAtLeast(1)).toInt().coerceIn(0, 100) } ?: 0
+                        h.programme.text = listOfNotNull(langName(ch.lang), if (ch.hd) "HD" else null, show?.title).joinToString(" · "); h.progress.progress = show?.let { ((now - it.start) * 100 / (it.end - it.start).coerceAtLeast(1)).toInt().coerceIn(0, 100) } ?: 0
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { }
             }

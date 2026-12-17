@@ -33,7 +33,7 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
     private var live = 0 // generation of the channel now loaded; the listener outlives single channels
 
     /** Shows [ch] after [DWELL_MS] unless another call comes first. */
-    fun show(ch: Channel) {
+    fun show(ch: Channel, immediate: Boolean = false) {
         stop()
         val g = gen
         wait = Runnable {
@@ -42,7 +42,7 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
                 val r = try { Streams.resolve(ch) } catch (_: Exception) { return@execute }
                 a.runOnUiThread { if (g == gen && !a.isFinishing) begin(ch, r, g) }
             }
-        }.also { ui.postDelayed(it, DWELL_MS) }
+        }.also { ui.postDelayed(it, if (immediate) 0L else DWELL_MS) }
     }
 
     private fun begin(ch: Channel, r: Streams.Resolved, g: Int) {

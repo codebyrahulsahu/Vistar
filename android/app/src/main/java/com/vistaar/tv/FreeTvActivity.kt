@@ -43,6 +43,7 @@ open class FreeTvActivity : Activity() {
     private lateinit var backdrop: ArtView
     private lateinit var pArt: ArtView
     private lateinit var pLogo: LogoBox
+    private lateinit var pFallback: LogoBox
     private lateinit var pCat: TextView
     private lateinit var pMeta: TextView
     private lateinit var pTitle: TextView
@@ -64,11 +65,11 @@ open class FreeTvActivity : Activity() {
         header = Header(this, this::class.java)
         backdrop = ArtView(this).apply { alpha = 0.28f }
 
-        catList = RecyclerView(this).apply { layoutManager = LinearLayoutManager(context, if (mobile) RecyclerView.HORIZONTAL else RecyclerView.VERTICAL, false); adapter = CatAdapter(); itemAnimator = null; noClip(); setPadding(px(8), px(4), px(8), px(4)) }
+        catList = RecyclerView(this).apply { layoutManager = LinearLayoutManager(context, RecyclerView.VERTICAL, false); adapter = CatAdapter(); itemAnimator = null; noClip(); setPadding(px(8), px(4), px(8), px(4)) }
         chList = RecyclerView(this).apply { layoutManager = LinearLayoutManager(context); adapter = ChAdapter(); itemAnimator = null; noClip(); setPadding(px(8), px(8), px(8), px(40)) }
         empty = text(24, 14, N.MUTED).apply { visibility = View.GONE; maxWidth = if (mobile) resources.displayMetrics.widthPixels - mobileDp(28) else px(640); setLineSpacing(0f, 1.3f) }
 
-        pArt = ArtView(this); pLogo = LogoBox(this, size(64, 36), size(14, 7))
+        pArt = ArtView(this); pLogo = LogoBox(this, size(64, 36), size(14, 7)); pFallback = LogoBox(this, 72, 12, N.SURFACE)
         pCat = text(18, 12, N.TEXT2); pMeta = text(20, 12, N.MUTED); pTitle = text(40, 18, N.TEXT, 600).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
         pSub = text(20, 12, N.MUTED); pNote = text(22, 12, N.TEXT2).apply { maxLines = 3; setLineSpacing(0f, 1.3f) }
         val watchBtn = LinearLayout(this).apply {
@@ -78,8 +79,10 @@ open class FreeTvActivity : Activity() {
             setOnClickListener { previewCh?.let { play(it, fullscreen = true) } }
         }
         val artBox = FrameLayout(this).apply {
-            clipRound(px(24))
-            addView(pArt, FrameLayout.LayoutParams(-1, -1))
+            clipRound(if (mobile) mobileDp(12) else px(24))
+            if (mobile) { background = rr(N.SURFACE2, mobileDp(12), N.HAIR, mobileDp(1)) }
+            else addView(pArt, FrameLayout.LayoutParams(-1, -1))
+            if (mobile) addView(pFallback, FrameLayout.LayoutParams(mobileDp(72), mobileDp(72), Gravity.CENTER))
             addView(pp.view, FrameLayout.LayoutParams(-1, -1))
             if (!mobile) addView(View(context).apply { background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x0007080A, 0xBF07080A.toInt())) }, FrameLayout.LayoutParams(-1, -1))
             addView(if (mobile) mobileBadge() else liveBadge(), FrameLayout.LayoutParams(-2, -2).apply { setMargins(px(20), px(20), 0, 0) })
@@ -101,22 +104,25 @@ open class FreeTvActivity : Activity() {
         }
         val aside = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(artBox, LinearLayout.LayoutParams(-1, if (mobile) ((resources.displayMetrics.widthPixels - mobileDp(24)) * 9 / 16).coerceAtMost(mobileDp(200)) else px(356)))
+            addView(artBox, LinearLayout.LayoutParams(-1, if (mobile) (resources.displayMetrics.widthPixels - mobileDp(24)) * 9 / 16 else px(356)))
             addView(pSub, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(24) })
             addView(pTitle, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
             addView(pMeta, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(8) })
             addView(pNote, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(20) })
-            addView(View(context), LinearLayout.LayoutParams(1, size(60, 44)).apply { topMargin = px(24) })
+            if (!mobile) addView(View(context), LinearLayout.LayoutParams(1, size(60, 44)).apply { topMargin = px(24) })
             if (!mobile) addView(txt("OK to watch  ·  Hold OK to favourite  ·  ◀ categories", 18, N.DIM), LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(20) })
         }
         if (mobile) {
             val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
-            root.addView(mobileNav(this::class.java) { Catalog.start(true); refresh() })
-            root.addView(catList, LinearLayout.LayoutParams(-1, mobileDp(49)))
+            root.addView(splitTvNav(FreeTvActivity::class.java) { Catalog.start(true); refresh() })
             root.addView(aside, LinearLayout.LayoutParams(-1, -2).apply { setMargins(mobileDp(12), mobileDp(4), mobileDp(12), mobileDp(6)) })
-            root.addView(FrameLayout(this).apply {
-                addView(chList, FrameLayout.LayoutParams(-1, -1)); addView(empty, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-            }, LinearLayout.LayoutParams(-1, 0, 1f))
+            root.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(catList, LinearLayout.LayoutParams(0, -1, .34f))
+                addView(FrameLayout(context).apply {
+                    addView(chList, FrameLayout.LayoutParams(-1, -1)); addView(empty, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+                }, LinearLayout.LayoutParams(0, -1, .66f))
+            }, LinearLayout.LayoutParams(-1, 0, 1f).apply { setMargins(mobileDp(6), 0, mobileDp(6), 0) })
             setContentView(root)
             return
         }
@@ -145,6 +151,7 @@ open class FreeTvActivity : Activity() {
     }
 
     override fun onPause() { super.onPause(); Catalog.onChange = null; pp.release() }
+    override fun onDestroy() { pp.close(); super.onDestroy() }
 
     private fun play(ch: Channel, fullscreen: Boolean = false) { pp.release(); startActivityForResult(Intent(this, PlayerActivity::class.java).putExtra("id", ch.id).putExtra("fullscreen", fullscreen).putExtra("hd", hdOnly).putExtra("ids", channels.map { it.id }.toLongArray()), REQ_PLAY) }
 
@@ -181,7 +188,7 @@ open class FreeTvActivity : Activity() {
 
     /** Hold OK on a category to move it with Up/Down. */
     private val mover by lazy {
-        Mover(if (mobile) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_UP, if (mobile) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_DOWN, 1, { cats.size }, { f, t -> moveCat(f, t) }, { p -> catList.adapter?.notifyItemChanged(p) },
+        Mover(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, 1, { cats.size }, { f, t -> moveCat(f, t) }, { p -> catList.adapter?.notifyItemChanged(p) },
             px(14), { catList.findViewHolderForAdapterPosition(it)?.itemView })
     }
     private fun moveCat(from: Int, to: Int) {
@@ -191,13 +198,13 @@ open class FreeTvActivity : Activity() {
         catList.post { catList.findViewHolderForAdapterPosition(to)?.itemView?.requestFocus() }
     }
 
-    private fun preview(ch: Channel) {
-        if (previewCh?.id == ch.id) return
+    private fun preview(ch: Channel, immediate: Boolean = false) {
+        if (previewCh?.id == ch.id && !immediate) return
         previewCh = ch
         SelectedChannel.id = ch.id
         if (mobile) chList.post { chList.adapter?.notifyDataSetChanged() }
-        pp.show(ch)
-        backdrop.setStyle(ch.id.toInt()); pArt.setStyle(ch.id.toInt()); pLogo.bind(ch)
+        pp.show(ch, immediate)
+        backdrop.setStyle(ch.id.toInt()); pArt.setStyle(ch.id.toInt()); pLogo.bind(ch); if (mobile) pFallback.bind(ch)
         val free = ch.url.isNotEmpty()
         pCat.text = langName(ch.lang) + if (ch.hd) " · HD" else ""
         pSub.text = "${Catalog.label(ch)} · ${Catalog.numberOf(ch.id)}"; pTitle.text = Catalog.label(ch); pMeta.text = (if (free) "Free TV" else "Jio TV") + if (ch.hd) " · HD" else ""
@@ -221,7 +228,10 @@ open class FreeTvActivity : Activity() {
         chList.scrollToPosition(0)
         for (i in 0 until catList.childCount) { // repaint in place: rebinding would drop focus
             val v = catList.getChildAt(i) as LinearLayout
-            (v.tag as? Cat)?.let { v.paintCat(px(14), it.name == cat, v.isFocused) }
+            (v.tag as? Cat)?.let { c ->
+                if (mobile) v.bindSplitCategory(when (c.name) { null -> "All channels"; HD_CATEGORY -> "HD channels"; else -> c.name }, c.count.toString(), c.name == cat)
+                else v.paintCat(px(14), c.name == cat, v.isFocused)
+            }
         }
     }
 
@@ -229,6 +239,20 @@ open class FreeTvActivity : Activity() {
         override fun getItemCount() = cats.size
         override fun onCreateViewHolder(parent: ViewGroup, t: Int): RecyclerView.ViewHolder {
             val c = this@FreeTvActivity
+            if (mobile) {
+                val row = splitCategoryRow().apply {
+                    layoutParams = RecyclerView.LayoutParams(-1, mobileDp(46)).apply { bottomMargin = mobileDp(4) }
+                    isFocusable = true; isClickable = true
+                    setOnFocusChangeListener { v, focused ->
+                        val item = v.tag as? Cat ?: return@setOnFocusChangeListener
+                        (v as LinearLayout).bindSplitCategory(
+                            when (item.name) { null -> "All channels"; HD_CATEGORY -> "HD channels"; else -> item.name },
+                            item.count.toString(), item.name == cat)
+                        if (focused) ui.postDelayed({ if (v.hasFocus()) select(item.name) }, 220)
+                    }
+                }
+                return object : RecyclerView.ViewHolder(row) {}
+            }
             val row = LinearLayout(c).apply {
                 gravity = Gravity.CENTER_VERTICAL; setPadding(size(20, 10), 0, size(20, 10), 0)
                 layoutParams = RecyclerView.LayoutParams(if (mobile) -2 else -1, size(64, 42)).apply { bottomMargin = px(6); if (mobile) marginEnd = mobileDp(6) }
@@ -247,9 +271,10 @@ open class FreeTvActivity : Activity() {
         override fun onBindViewHolder(h: RecyclerView.ViewHolder, p: Int) {
             val c = cats[p]; val row = h.itemView as LinearLayout
             row.tag = c
-            (row.getChildAt(0) as TextView).text = when (c.name) { null -> "All channels"; HD_CATEGORY -> "HD channels"; else -> c.name }
-            (row.getChildAt(1) as TextView).text = if (mover.on && p == mover.cur) "▲▼" else c.count.toString()
-            row.paintCat(px(14), c.name == cat, row.isFocused)
+            val label = when (c.name) { null -> "All channels"; HD_CATEGORY -> "HD channels"; else -> c.name }
+            val count = if (mover.on && p == mover.cur) "▲▼" else c.count.toString()
+            if (mobile) row.bindSplitCategory(label, count, c.name == cat)
+            else { (row.getChildAt(0) as TextView).text = label; (row.getChildAt(1) as TextView).text = count; row.paintCat(px(14), c.name == cat, row.isFocused) }
             if (mover.on && p == mover.cur) row.lifted(px(14), true)
             row.setOnClickListener { select(c.name) }
             if (orderKey != null) row.setOnLongClickListener { mover.begin(this@FreeTvActivity, h.bindingAdapterPosition) }
@@ -287,13 +312,15 @@ open class FreeTvActivity : Activity() {
 
         override fun onBindViewHolder(h: RecyclerView.ViewHolder, p: Int) {
             val ch = channels[p]; val row = h.itemView
-            if (mobile) { row.isSelected = ch.id == previewCh?.id; row.background = rr(if (row.isSelected) N.SEL else N.SURFACE, size(16, 11)) }
+            if (mobile) { row.isSelected = ch.id == previewCh?.id; row.background = rr(if (row.isSelected) N.SEL else N.SURFACE2, size(16, 11), N.HAIR, mobileDp(1)) }
             @Suppress("UNCHECKED_CAST") val v = row.tag as Array<Any?>
             v[5] = ch
             (v[0] as TextView).text = Catalog.numberOf(ch.id).toString(); (v[1] as LogoBox).bind(ch)
             (v[2] as TextView).text = Catalog.label(ch); (v[3] as TextView).text = langName(ch.lang) + if (ch.hd) " · HD" else ""
             (v[4] as View).visibility = if (Catalog.isFav(ch.id)) View.VISIBLE else View.GONE
-            row.setOnClickListener { play(ch) }
+            row.setOnClickListener {
+                if (mobile) { preview(ch, immediate = true); chList.smoothScrollToPosition(p) } else play(ch)
+            }
             row.setOnLongClickListener { Catalog.toggleFav(ch.id); notifyItemChanged(p); true }
             row.setOnKeyListener { _, code, e -> chKey(code, e, h.bindingAdapterPosition) }
         }
