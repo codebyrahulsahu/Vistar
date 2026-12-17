@@ -29,13 +29,14 @@ internal fun Activity.splitTvNav(current: Class<*>, refresh: (() -> Unit)? = nul
         isHorizontalScrollBarEnabled = false
         val row = LinearLayout(context).apply { setPadding(mobileDp(10), 0, mobileDp(10), 0) }
         var selected: View? = null
-        navTabs().forEach { (label, target) ->
+        mobileTabs.forEach { tab ->
+            val label = tab.label; val target = tab.target
             val active = target == current
             row.addView(mobileText(label, 12, if (active) Color.WHITE else N.TEXT2, true).apply {
                 gravity = Gravity.CENTER; setPadding(mobileDp(14), 0, mobileDp(14), 0); isFocusable = true
                 background = rr(if (active) splitActive else N.SURFACE2, mobileDp(19), if (active) splitActive else N.HAIR, mobileDp(1))
                 if (active) selected = this
-                setOnClickListener { if (!active) startActivity(Intent(this@splitTvNav, target)) }
+                setOnClickListener { if (!active) switchMobileTab(current, target) }
             }, LinearLayout.LayoutParams(-2, mobileDp(38)).apply { marginEnd = mobileDp(6) })
         }
         addView(row)

@@ -37,6 +37,7 @@ open class FreeTvActivity : Activity() {
     private data class Cat(val name: String?, val count: Int) // name null = all
 
     private lateinit var header: Header
+    private var tabContent: View? = null
     private lateinit var catList: RecyclerView
     private lateinit var chList: RecyclerView
     private lateinit var empty: TextView
@@ -119,14 +120,19 @@ open class FreeTvActivity : Activity() {
         if (mobile) {
             val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
             root.addView(splitTvNav(FreeTvActivity::class.java) { Catalog.start(true); refresh() })
-            root.addView(aside, LinearLayout.LayoutParams(-1, -2).apply { setMargins(mobileDp(12), mobileDp(4), mobileDp(12), mobileDp(6)) })
-            root.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                addView(catList, LinearLayout.LayoutParams(0, -1, .34f))
-                addView(FrameLayout(context).apply {
-                    addView(chList, FrameLayout.LayoutParams(-1, -1)); addView(empty, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-                }, LinearLayout.LayoutParams(0, -1, .66f))
-            }, LinearLayout.LayoutParams(-1, 0, 1f).apply { setMargins(mobileDp(6), 0, mobileDp(6), 0) })
+            tabContent = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(aside, LinearLayout.LayoutParams(-1, -2).apply { setMargins(mobileDp(12), mobileDp(4), mobileDp(12), mobileDp(6)) })
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    addView(catList, LinearLayout.LayoutParams(0, -1, .34f))
+                    addView(FrameLayout(context).apply {
+                        addView(chList, FrameLayout.LayoutParams(-1, -1)); addView(empty, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+                    }, LinearLayout.LayoutParams(0, -1, .66f))
+                }, LinearLayout.LayoutParams(-1, 0, 1f).apply { setMargins(mobileDp(6), 0, mobileDp(6), 0) })
+            }
+            root.addView(tabContent, LinearLayout.LayoutParams(-1, 0, 1f))
+            root.addView(MobileTabBar(this, FreeTvActivity::class.java), LinearLayout.LayoutParams(-1, mobileDp(72)).apply { setMargins(mobileDp(12), 0, mobileDp(12), mobileDp(6)) })
             setContentView(root)
             return
         }
@@ -152,8 +158,10 @@ open class FreeTvActivity : Activity() {
         Catalog.onChange = { refresh() }
         previewCh?.let { pp.show(it) }
         Catalog.start(false); refresh()
+        if (mobile) resumeMobileTab(tabContent)
     }
 
+    override fun onNewIntent(i: Intent?) { super.onNewIntent(i); if (i != null) setIntent(i) }
     override fun onPause() { super.onPause(); Catalog.onChange = null; pp.release() }
     override fun onDestroy() { pp.close(); super.onDestroy() }
 

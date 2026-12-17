@@ -190,6 +190,7 @@ class HomeActivity : Activity() {
             setContentView(LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK)
                 addView(mobileBar); addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+                addView(MobileTabBar(this@HomeActivity, HomeActivity::class.java), LinearLayout.LayoutParams(-1, mobileDp(72)).apply { setMargins(mobileDp(12), 0, mobileDp(12), mobileDp(6)) })
             })
             return
         }
@@ -209,16 +210,22 @@ class HomeActivity : Activity() {
         super.onResume()
         if (!Store.hasAccess) return
         if (!Store.langsDone) { startActivity(Intent(this, LanguageActivity::class.java).putExtra("first", true)); return } // first run: pick languages
+        val fromTab = phone && isMobileTabIntent()
         Catalog.onChange = { refresh() }
         Catalog.start(false)
         refresh()
         val pending = lastPlayedId; val pendingRow = lastPlayedRow; lastPlayedId = null; lastPlayedRow = null
-        if (pending == null || !focusChannel(pending, pendingRow)) watchBtn.requestFocus()
+        if (!fromTab && (pending == null || !focusChannel(pending, pendingRow))) watchBtn.requestFocus()
+        if (phone) resumeMobileTab(scroll)
     }
 
     override fun onPause() { super.onPause(); Catalog.onChange = null }
 
-    override fun onNewIntent(i: Intent?) { super.onNewIntent(i); scroll.scrollTo(0, 0); watchBtn.requestFocus() }
+    override fun onNewIntent(i: Intent?) {
+        super.onNewIntent(i)
+        if (i != null) setIntent(i)
+        if (!isMobileTabIntent()) { scroll.scrollTo(0, 0); watchBtn.requestFocus() }
+    }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() { if (scroll.scrollY > 0) { scroll.smoothScrollTo(0, 0); watchBtn.requestFocus() } else confirmExit() }

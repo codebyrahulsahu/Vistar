@@ -23,6 +23,7 @@ class FavoritesActivity : Activity() {
     private lateinit var header: Header
     private lateinit var grid: RecyclerView
     private lateinit var count: TextView
+    private var tabContent: View? = null
     private lateinit var empty: View
     private val mobile get() = portraitMode
     private var items: List<Channel> = emptyList()
@@ -52,13 +53,18 @@ class FavoritesActivity : Activity() {
             setContentView(LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK)
                 addView(mobileNav(FavoritesActivity::class.java) { Catalog.start(true); refresh() })
-                addView(LinearLayout(context).apply {
-                    gravity = Gravity.CENTER_VERTICAL; setPadding(mobileDp(14), mobileDp(10), mobileDp(14), mobileDp(8))
-                    addView(mobileText("Favourites", 22, bold = true), LinearLayout.LayoutParams(0, -2, 1f)); addView(count)
-                })
-                addView(FrameLayout(context).apply {
-                    addView(grid, FrameLayout.LayoutParams(-1, -1)); addView(empty, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
-                }, LinearLayout.LayoutParams(-1, 0, 1f))
+                tabContent = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(LinearLayout(context).apply {
+                        gravity = Gravity.CENTER_VERTICAL; setPadding(mobileDp(14), mobileDp(10), mobileDp(14), mobileDp(8))
+                        addView(mobileText("Favourites", 22, bold = true), LinearLayout.LayoutParams(0, -2, 1f)); addView(count)
+                    })
+                    addView(FrameLayout(context).apply {
+                        addView(grid, FrameLayout.LayoutParams(-1, -1)); addView(empty, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
+                    }, LinearLayout.LayoutParams(-1, 0, 1f))
+                }
+                addView(tabContent, LinearLayout.LayoutParams(-1, 0, 1f))
+                addView(MobileTabBar(this@FavoritesActivity, FavoritesActivity::class.java), LinearLayout.LayoutParams(-1, mobileDp(72)).apply { setMargins(mobileDp(12), 0, mobileDp(12), mobileDp(6)) })
             })
             return
         }
@@ -83,13 +89,15 @@ class FavoritesActivity : Activity() {
         super.onResume()
         if (!Store.hasAccess) return
         Catalog.onChange = { refresh() }
-        Catalog.start(false); refresh(rebind = true) // a name may have changed on the rename screen
+        Catalog.start(false); refresh(rebind = true, preserveScroll = mobile && isMobileTabIntent()) // a name may have changed on the rename screen
+        if (mobile) resumeMobileTab(tabContent)
     }
 
+    override fun onNewIntent(i: Intent?) { super.onNewIntent(i); if (i != null) setIntent(i) }
     override fun onPause() { super.onPause(); Catalog.onChange = null }
 
     /** Rebinds only when the list changed (or [rebind] asks), and puts focus back on the same channel. */
-    private fun refresh(rebind: Boolean = false, focusAt: Int = -1) {
+    private fun refresh(rebind: Boolean = false, focusAt: Int = -1, preserveScroll: Boolean = false) {
         header.update()
         if (mover.on) return // the cards are being arranged by hand
         val next = Catalog.favourites()
@@ -109,7 +117,7 @@ class FavoritesActivity : Activity() {
             firstFill -> 0
             else -> -1
         }
-        if (target >= 0) focusCard(target)
+        if (target >= 0 && !preserveScroll) focusCard(target)
         else if (!mobile && items.isEmpty()) header.firstFocus.requestFocus()
     }
 
