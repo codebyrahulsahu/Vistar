@@ -198,7 +198,7 @@ class ScheduleActivity : Activity() {
             val show = items[position]; val now = System.currentTimeMillis(); val live = show.start <= now && now < show.end
             h.time.text = DateFormat.getTimeInstance(DateFormat.SHORT).format(show.start)
             h.title.text = show.title
-            h.detail.text = listOf(DateFormat.getTimeInstance(DateFormat.SHORT).format(show.end), show.desc.takeIf { it.isNotBlank() }).filterNotNull().joinToString(" · ")
+            h.detail.text = listOf("${DateFormat.getTimeInstance(DateFormat.SHORT).format(show.start)} – ${DateFormat.getTimeInstance(DateFormat.SHORT).format(show.end)}", show.desc.takeIf { it.isNotBlank() }).filterNotNull().joinToString(" · ")
             h.status.visibility = if (live) View.VISIBLE else View.GONE
             h.bell.visibility = if (show.start > now) View.VISIBLE else View.GONE
             val saved = ShowReminders.contains(this@ScheduleActivity, channel.id, show.start)

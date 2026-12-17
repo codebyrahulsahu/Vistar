@@ -9,6 +9,8 @@ import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.GestureDetector
+import android.view.MotionEvent
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -83,12 +85,10 @@ class LiveTvActivity : Activity() {
             gravity = Gravity.CENTER; focusSkin(px(14), N.HAIR, 1.04f); setPadding(px(28), 0, px(28), 0)
             addView(txt("Schedule", 22, N.TEXT2, 500, tag = "p")); setOnClickListener {
                 val ch = previewCh ?: return@setOnClickListener
-                if (resources.configuration.smallestScreenWidthDp < 600 && portraitMode) {
-                    startActivity(Intent(this@LiveTvActivity, ScheduleActivity::class.java)
-                        .putExtra("id", ch.id).putExtra("name", ch.name).putExtra("logo", ch.logo)
-                        .putExtra("language", ch.lang).putExtra("hd", ch.hd).putExtra("category", ch.cat)
-                        .putExtra("ids", channels.map { it.id }.toLongArray()))
-                } else goTo(GuideActivity::class.java)
+                startActivity(Intent(this@LiveTvActivity, ScheduleActivity::class.java)
+                    .putExtra("id", ch.id).putExtra("name", ch.name).putExtra("logo", ch.logo)
+                    .putExtra("language", ch.lang).putExtra("hd", ch.hd).putExtra("category", ch.cat)
+                    .putExtra("ids", channels.map { it.id }.toLongArray()))
             }
         }
         val artBox = FrameLayout(this).apply {
@@ -328,6 +328,20 @@ class LiveTvActivity : Activity() {
             row.tag = refs
             val skin = row.onFocusChangeListener
             row.setOnFocusChangeListener { x, f -> skin.onFocusChange(x, f); if (f) (refs[6] as? Channel)?.let { preview(it) } }
+            // Keep remote/keyboard click and long-click behavior intact; only touch taps
+            // select first and open the player on the second tap.
+            val taps = GestureDetector(c, object : GestureDetector.SimpleOnGestureListener() {
+                override fun onDown(e: MotionEvent): Boolean = true
+                override fun onSingleTapUp(e: MotionEvent): Boolean {
+                    row.requestFocus(); (refs[6] as? Channel)?.let { preview(it) }; return true
+                }
+                override fun onDoubleTap(e: MotionEvent): Boolean {
+                    (refs[6] as? Channel)?.let { play(it) }; return true
+                }
+                override fun onLongPress(e: MotionEvent) { row.performLongClick() }
+            })
+            @Suppress("ClickableViewAccessibility")
+            row.setOnTouchListener { _, event -> taps.onTouchEvent(event) }
             return object : RecyclerView.ViewHolder(row) {}
         }
 
