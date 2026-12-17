@@ -74,6 +74,7 @@ internal class HomeInlinePlayer(private val activity: Activity, private val full
         channelName.text = Catalog.label(ch)
         if (start) preview.show(ch, immediate = true)
     }
+    fun resetToPreview() = preview.release()
     fun setProgress(fraction: Float) { progress.progress = (fraction.coerceIn(0f, 1f) * 1000).toInt() }
     fun isPlaying() = preview.isPlaying()
     fun resume() { channel?.let { preview.show(it, immediate = true) } }

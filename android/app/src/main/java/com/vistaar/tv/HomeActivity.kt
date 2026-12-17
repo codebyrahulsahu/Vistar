@@ -23,6 +23,8 @@ import androidx.recyclerview.widget.RecyclerView
 /** Home: a hero for what you watched last (or your first favourite), then rows of channels. */
 class HomeActivity : Activity() {
     companion object {
+        internal const val EXTRA_SELECT_CHANNEL = "vistaar.home.select.channel"
+        internal const val EXTRA_SELECT_CHANNELS = "vistaar.home.select.channels"
         // Survive this Activity being torn down while PlayerActivity is in front (common on low-memory TVs), unlike
         // an instance field: Section itself can't survive that (its Views die with the Activity), so a plain Int row
         // key stands in for it -- RECENT, FAVS, or the genre key (GENRES) of a category row -- so Back can prefer the
@@ -59,6 +61,8 @@ class HomeActivity : Activity() {
     private lateinit var newCatRow: () -> Section
     private var heroCh: Channel? = null
     private var homeActiveList: List<Channel> = emptyList()
+    private var pendingHomeChannel: Long? = null
+    private var pendingHomeList: List<Long> = emptyList()
     private val homePlayerLazy = lazy { HomeInlinePlayer(this, { openHomeFullscreen() }, { stepHomeChannel(-1) }, { stepHomeChannel(1) }) }
     private fun stepHomeChannel(direction: Int) {
         val list = homeActiveList.ifEmpty { homePool() }
@@ -102,6 +106,9 @@ class HomeActivity : Activity() {
         super.onCreate(b)
         Store.init(this)
         if (!Store.hasAccess) return goLogin()
+        pendingHomeChannel = b?.takeIf { it.containsKey(EXTRA_SELECT_CHANNEL) }?.getLong(EXTRA_SELECT_CHANNEL)
+        pendingHomeList = b?.getLongArray(EXTRA_SELECT_CHANNELS)?.toList().orEmpty()
+        receiveHomeSelection(intent)
         header = Header(this, HomeActivity::class.java)
         backdrop = ArtView(this)
 
@@ -278,10 +285,24 @@ class HomeActivity : Activity() {
             .putExtra("fullscreen", true).putExtra("inline_origin", true).putExtra("home_rotation", true), HOME_FULLSCREEN)
     }
 
+    private fun receiveHomeSelection(source: Intent?) {
+        if (source?.hasExtra(EXTRA_SELECT_CHANNEL) != true) return
+        pendingHomeChannel = source.getLongExtra(EXTRA_SELECT_CHANNEL, 0L)
+        pendingHomeList = source.getLongArrayExtra(EXTRA_SELECT_CHANNELS)?.toList().orEmpty()
+        source.removeExtra(EXTRA_SELECT_CHANNEL); source.removeExtra(EXTRA_SELECT_CHANNELS)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        pendingHomeChannel?.let { outState.putLong(EXTRA_SELECT_CHANNEL, it) }
+        if (pendingHomeChannel != null) outState.putLongArray(EXTRA_SELECT_CHANNELS, pendingHomeList.toLongArray())
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onNewIntent(i: Intent?) {
         super.onNewIntent(i)
-        if (i != null) setIntent(i)
-        if (!isMobileTabIntent()) { scroll.scrollTo(0, 0); scroll.requestFocus() }
+        if (i != null) { setIntent(i); receiveHomeSelection(i) }
+        if (homeForeground && ::scroll.isInitialized && pendingHomeChannel != null) refresh()
+        if (::scroll.isInitialized && !isMobileTabIntent()) { scroll.scrollTo(0, 0); scroll.requestFocus() }
     }
 
     @Deprecated("Deprecated in Java")
@@ -319,13 +340,24 @@ class HomeActivity : Activity() {
 
     private fun refresh() {
         header.update()
+        val selected = pendingHomeChannel?.let { id -> (Catalog.playableChannels() + Catalog.freeChannels()).firstOrNull { it.id == id } }
+        if (selected != null) {
+            val available = (Catalog.playableChannels() + Catalog.freeChannels()).distinctBy { it.id }
+            val byId = available.associateBy { it.id }
+            homeActiveList = homeSelectionOrder(selected.id, pendingHomeList, available.map { it.id }).mapNotNull { byId[it] }
+            pendingHomeChannel = null; pendingHomeList = emptyList()
+            if (phone && homePlayerLazy.isInitialized()) homePlayer.resetToPreview()
+            Catalog.pushRecent(selected.id); SelectedChannel.id = selected.id; heroCh = selected; bindHero(selected)
+            scroll.scrollTo(0, 0)
+        }
         val playable = homePool()
-        val loading = playable.isEmpty()
+        val current = heroCh?.let { ch -> Catalog.numberedChannels().firstOrNull { it.id == ch.id } }
+        val loading = playable.isEmpty() && current == null
         skeleton.visibility = if (loading) View.VISIBLE else View.GONE
         hero.visibility = if (loading) View.INVISIBLE else View.VISIBLE
         if (loading) { (listOf(recent, favs) + catRows).forEach { it.box.visibility = View.GONE }; return }
-        val target = (if (phone) heroCh?.let { current -> Catalog.numberedChannels().firstOrNull { it.id == current.id } } else null)
-            ?: Catalog.recents().firstOrNull() ?: Catalog.favourites().firstOrNull() ?: categoryRows().firstOrNull()?.second?.firstOrNull() ?: playable.first()
+        val target = selected ?: (if (phone) current else null)
+            ?: Catalog.recents().firstOrNull() ?: Catalog.favourites().firstOrNull() ?: categoryRows().firstOrNull()?.second?.firstOrNull() ?: current ?: playable.first()
         if (heroCh?.id != target.id) { heroCh = target; bindHero(target) }
         refreshRows()
     }
