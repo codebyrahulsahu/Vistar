@@ -2026,8 +2026,8 @@ class PlayerActivity : Activity() {
         if (target !in channels.indices) return
         saveLivePosition(true)
         cancelReconnect(); ++gen
+        // stop() retains playWhenReady: a channel change must not override a user pause.
         player.stop()
-        player.playWhenReady = true
         tune(target, restore = false)
     }
 
