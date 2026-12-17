@@ -250,13 +250,13 @@ internal fun RecyclerView.smoothScrollAndFocus(position: Int) {
 internal fun inlinePreviewTransport(activity: Activity, player: PreviewPlayer, previous: () -> Unit, next: () -> Unit): View = LinearLayout(activity).apply {
     gravity = Gravity.CENTER
     fun control(icon: Int, description: String, action: () -> Unit) = ImageView(context).apply {
-        setImageResource(icon); setColorFilter(Color.WHITE); contentDescription = description
+        setImageResource(icon); setColorFilter(Color.WHITE); contentDescription = description; isFocusable = true
         val inset = activity.mobileDp(11); setPadding(inset, inset, inset, inset)
         background = rr(0x7716191F, activity.mobileDp(22)); setOnClickListener { action() }
     }
     addView(control(R.drawable.ic_channel_previous, "Previous channel", previous), LinearLayout.LayoutParams(activity.mobileDp(44), activity.mobileDp(44)))
     val play = ImageView(context).apply {
-        setImageResource(R.drawable.ic_play); setColorFilter(Color.WHITE); contentDescription = "Play"
+        setImageResource(R.drawable.ic_play); setColorFilter(Color.WHITE); contentDescription = "Play"; isFocusable = true
         val inset = activity.mobileDp(10); setPadding(inset, inset, inset, inset)
         background = rr(0x7716191F, activity.mobileDp(24))
         setOnClickListener {

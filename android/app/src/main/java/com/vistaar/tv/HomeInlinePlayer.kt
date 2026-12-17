@@ -12,7 +12,7 @@ import android.content.res.ColorStateList
 
 /** Home's live picture; stream and labels always come from the currently selected channel. */
 internal class HomeInlinePlayer(private val activity: Activity, private val fullscreen: () -> Unit,
-    private val previous: () -> Unit, private val next: () -> Unit) {
+    private val previous: () -> Unit, private val next: () -> Unit, private val numberSelect: (Channel) -> Unit) {
     private fun dp(n: Int) = activity.mobileDp(n)
     private val preview = PreviewPlayer(activity, releaseOnError = true, previewBeforePlay = true)
     private val fallback = LogoBox(activity, 96, 12, N.SURFACE)
@@ -31,13 +31,14 @@ internal class HomeInlinePlayer(private val activity: Activity, private val full
             super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(width * 9 / 16 + (minOf(dp(32), width / 12) * expansion).toInt(), View.MeasureSpec.EXACTLY))
         }
     }.apply {
-        background = rr(N.SURFACE2, dp(12), N.HAIR, dp(1)); clipRound(dp(12))
+        background = rr(N.SURFACE2, dp(12), N.HAIR, dp(1)); clipRound(dp(12)); isFocusable = true
+        contentDescription = "Inline channel player"
         addView(fallback, FrameLayout.LayoutParams(dp(72), dp(72), Gravity.CENTER))
         addView(preview.view, FrameLayout.LayoutParams(-1, -1))
         val live = previewLiveBadge(activity, preview)
         addView(live, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(8), dp(8), 0, 0) })
         fun icon(res: Int, description: String, action: (View) -> Unit) = ImageView(context).apply {
-            setImageResource(res); setColorFilter(Color.WHITE); contentDescription = description
+            setImageResource(res); setColorFilter(Color.WHITE); contentDescription = description; isFocusable = true
             setPadding(dp(8), dp(8), dp(8), dp(8)); background = rr(0x9916191F.toInt(), dp(10))
             setOnClickListener { action(it) }
         }
@@ -61,6 +62,7 @@ internal class HomeInlinePlayer(private val activity: Activity, private val full
             gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), 0, dp(6), 0)
             addView(channelLogo, LinearLayout.LayoutParams(dp(32), dp(32)))
             addView(channelName, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6) })
+            addView(inlineChannelPad(activity, preview, numberSelect), LinearLayout.LayoutParams(dp(38), dp(38)))
             addView(sound, LinearLayout.LayoutParams(dp(38), dp(38)))
             addView(icon(R.drawable.ic_fullscreen, "Full screen") { fullscreen() }, LinearLayout.LayoutParams(dp(38), dp(38)))
         }
