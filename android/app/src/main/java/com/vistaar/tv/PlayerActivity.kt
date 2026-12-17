@@ -1858,7 +1858,7 @@ class PlayerActivity : Activity() {
         clearNumberEntry()
         cancelReconnect()
         leavingForChannels = true
-        SharedPlayback.abandonHandoff()
+        SharedPlayback.releaseFullscreen()
         updatePipParams()
         saveLivePosition(true)
         ++gen
