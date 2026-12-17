@@ -23,7 +23,8 @@ open class FreeTvActivity : Activity() {
     private companion object { const val REQ_PLAY = 1; const val HD_CATEGORY = "__vistaar_hd_channels__" }
     /** The HD tab reuses this screen with a different channel pool. */
     protected open val hdOnly = false
-    protected open fun pool(): List<Channel> = Catalog.freeChannels()
+    protected open val combineHdSources = true
+    protected open fun pool(): List<Channel> = Free.shown
     protected open fun catOf(ch: Channel): String = Free.catName(ch.lang)
     protected open fun catOrder(counts: Map<String, Int>): List<String> = Free.cats.filter { it in counts }
     /** Key of the viewer's saved category order, or null when the categories are fixed (HD and Favourites). */
@@ -143,7 +144,7 @@ open class FreeTvActivity : Activity() {
         }
         if (mobile) {
             val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
-            root.addView(splitTvNav(FreeTvActivity::class.java) { Catalog.start(true); refresh() })
+            root.addView(splitTvNav(this@FreeTvActivity::class.java) { Catalog.start(true); refresh() })
             tabContent = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(aside, LinearLayout.LayoutParams(-1, -2).apply { setMargins(mobileDp(12), mobileDp(4), mobileDp(12), mobileDp(6)) })
@@ -156,7 +157,7 @@ open class FreeTvActivity : Activity() {
                 }, LinearLayout.LayoutParams(-1, 0, 1f).apply { setMargins(mobileDp(6), 0, mobileDp(6), 0) })
             }
             root.addView(tabContent, LinearLayout.LayoutParams(-1, 0, 1f))
-            root.addView(MobileTabBar(this, FreeTvActivity::class.java), LinearLayout.LayoutParams(-1, mobileDp(72)).apply { setMargins(mobileDp(12), 0, mobileDp(12), mobileDp(6)) })
+            root.addView(MobileTabBar(this, this@FreeTvActivity::class.java), LinearLayout.LayoutParams(-1, mobileDp(72)).apply { setMargins(mobileDp(12), 0, mobileDp(12), mobileDp(6)) })
             setContentView(root)
             return
         }
@@ -206,7 +207,7 @@ open class FreeTvActivity : Activity() {
     private fun refresh() {
         header.update()
         val all = pool()
-        val hdChannels = (Catalog.playableChannels() + all).filter { it.hd }.distinctBy { it.id }
+        val hdChannels = ((if (combineHdSources) Catalog.playableChannels() else emptyList()) + all).filter { it.hd }.distinctBy { it.id }
         val counts = all.groupingBy { catOf(it) }.eachCount()
         val names = catOrder(counts).let { l -> orderKey?.let { Order.arrange(l, it) { n -> n } } ?: l }
         val newCats = listOf(Cat(null, if (universalMode) Catalog.numberedChannels().size else all.size)) + (if (!hdOnly) listOf(Cat(HD_CATEGORY, hdChannels.size)) else emptyList()) + names.map { Cat(it, counts.getValue(it)) }

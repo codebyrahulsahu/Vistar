@@ -27,22 +27,34 @@ internal fun Activity.splitTvNav(current: Class<*>, refresh: (() -> Unit)? = nul
     addView(header, LinearLayout.LayoutParams(-1, mobileDp(54)))
     addView(HorizontalScrollView(context).apply {
         isHorizontalScrollBarEnabled = false
-        val row = LinearLayout(context).apply { setPadding(mobileDp(10), 0, mobileDp(10), 0) }
-        var selected: View? = null
-        mobileTabs.forEach { tab ->
-            val label = tab.label; val target = tab.target
-            val active = target == current
-            row.addView(mobileText(label, 12, if (active) Color.WHITE else N.TEXT2, true).apply {
-                gravity = Gravity.CENTER; setPadding(mobileDp(14), 0, mobileDp(14), 0); isFocusable = true
-                tag = target.name
-                background = rr(if (active) splitActive else N.SURFACE2, mobileDp(19), if (active) splitActive else N.HAIR, mobileDp(1))
-                if (active) selected = this
-                setOnClickListener { if (!active) switchMobileTab(current, target) }
-            }, LinearLayout.LayoutParams(-2, mobileDp(38)).apply { marginEnd = mobileDp(6) })
+        val scroller = this
+        fun rebuild() {
+            scroller.removeAllViews()
+            val row = LinearLayout(context).apply { setPadding(mobileDp(10), 0, mobileDp(10), 0) }
+            var selected: View? = null
+            mobileTabs.forEach { tab ->
+                val label = tab.label; val target = tab.target
+                val active = target == current
+                row.addView(mobileText(label, 12, if (active) Color.WHITE else N.TEXT2, true).apply {
+                    gravity = Gravity.CENTER; setPadding(mobileDp(14), 0, mobileDp(14), 0); isFocusable = true
+                    tag = target.name
+                    background = rr(if (active) splitActive else N.SURFACE2, mobileDp(19), if (active) splitActive else N.HAIR, mobileDp(1))
+                    if (active) selected = this
+                    setOnClickListener { if (!active) switchMobileTab(current, target) }
+                }, LinearLayout.LayoutParams(-2, mobileDp(38)).apply { marginEnd = mobileDp(6) })
+            }
+            enableTabReorder(row) { }
+            scroller.addView(row)
+            scroller.post { selected?.let { scroller.scrollTo((it.left - scroller.width / 3).coerceAtLeast(0), 0) } }
         }
-        enableTabReorder(row) { }
-        addView(row)
-        post { selected?.let { scrollTo((it.left - width / 3).coerceAtLeast(0), 0) } }
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == "customPlaylistUrl" || key == "customPlaylistLabel") rebuild()
+        }
+        addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) { Store.prefs.registerOnSharedPreferenceChangeListener(listener) }
+            override fun onViewDetachedFromWindow(v: View) { Store.prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+        })
+        rebuild()
     }, LinearLayout.LayoutParams(-1, mobileDp(46)))
 }
 

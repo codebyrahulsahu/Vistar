@@ -20,7 +20,7 @@ private val defaultMobileTabs = listOf(
     MobileTab("TV", FreeTvActivity::class.java, R.drawable.ic_tab_tv),
     MobileTab("Favourites", FavoritesActivity::class.java, R.drawable.ic_star_outline)
 )
-internal val mobileTabs: List<MobileTab> get() = Order.arrange(defaultMobileTabs, "mobile-tabs") { it.target.name }
+internal val mobileTabs: List<MobileTab> get() = Order.arrange(defaultMobileTabs + if (CustomPlaylist.url.isNotEmpty()) listOf(MobileTab(CustomPlaylist.label, CustomTvActivity::class.java, R.drawable.ic_tab_tv)) else emptyList(), "mobile-tabs") { it.target.name }
 
 /** Keep tab activities in the task when possible; no activity animation moves the chrome. */
 internal fun Activity.switchMobileTab(current: Class<*>, target: Class<*>) {
@@ -51,13 +51,21 @@ internal class MobileTabBar(private val activity: Activity, private val current:
     private val selected get() = mobileTabs.indexOfFirst { it.target == current }
     private val indicator = View(activity).apply { background = rr(0xCC006E69.toInt(), activity.mobileDp(14), 0xAA19D6C1.toInt(), activity.mobileDp(1)) }
     private var motion: ValueAnimator? = null
+    private var tabRow: LinearLayout? = null
+    private val playlistListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == "customPlaylistUrl" || key == "customPlaylistLabel") rebuildTabs()
+    }
     init {
         tag = TAB_BAR_TAG
         indicator.visibility = if (selected < 0) View.INVISIBLE else View.VISIBLE
         setPadding(activity.mobileDp(5), activity.mobileDp(5), activity.mobileDp(5), activity.mobileDp(5))
         background = rr(0xF20E141E.toInt(), activity.mobileDp(18), 0x66465665, activity.mobileDp(1))
         addView(indicator, LayoutParams(0, -1))
-        addView(LinearLayout(activity).apply {
+        rebuildTabs()
+    }
+    private fun rebuildTabs() {
+        tabRow?.let { removeView(it) }
+        val row = LinearLayout(activity).apply {
             mobileTabs.forEachIndexed { index, tab ->
                 val active = index == selected
                 addView(LinearLayout(context).apply {
@@ -66,14 +74,21 @@ internal class MobileTabBar(private val activity: Activity, private val current:
                     addView(ImageView(context).apply {
                         setImageResource(tab.icon); setColorFilter(if (active) Color.WHITE else N.MUTED)
                     }, LinearLayout.LayoutParams(activity.mobileDp(24), activity.mobileDp(24)))
-                    addView(activity.mobileText(tab.label, 11, if (active) Color.WHITE else N.MUTED).apply { gravity = Gravity.CENTER },
+                    addView(activity.mobileText(tab.label, 11, if (active) Color.WHITE else N.MUTED).apply { gravity = Gravity.CENTER; maxLines = 1 },
                         LinearLayout.LayoutParams(-2, -2).apply { topMargin = activity.mobileDp(3) })
                     setOnClickListener { activity.switchMobileTab(current, tab.target) }
                 }, LinearLayout.LayoutParams(0, -1, 1f))
             }
             enableTabReorder(this) { updateIndicator() }
-        }, LayoutParams(-1, -1))
+        }
+        tabRow = row; addView(row, LayoutParams(-1, -1))
+        indicator.layoutParams = (indicator.layoutParams as LayoutParams).apply { width = (width - paddingLeft - paddingRight).coerceAtLeast(0) / mobileTabs.size }
+        updateIndicator()
     }
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow(); Store.prefs.registerOnSharedPreferenceChangeListener(playlistListener)
+    }
+
     private fun updateIndicator() {
         indicator.visibility = if (selected < 0) View.INVISIBLE else View.VISIBLE
         val available = width - paddingLeft - paddingRight
@@ -102,5 +117,5 @@ internal class MobileTabBar(private val activity: Activity, private val current:
             }
         }
     }
-    override fun onDetachedFromWindow() { motion?.cancel(); motion = null; super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() { Store.prefs.unregisterOnSharedPreferenceChangeListener(playlistListener); motion?.cancel(); motion = null; super.onDetachedFromWindow() }
 }

@@ -401,7 +401,7 @@ class PlayerActivity : Activity() {
 
         val want = intent.getLongExtra("id", -1)
         val ids = intent.getLongArrayExtra("ids") // the list the user was browsing (a category, Free TV, favourites): zap inside it
-        channels = if (ids != null) { val byId = (Catalog.all + Free.shown).associateBy { it.id }; ids.toList().mapNotNull { byId[it] } }
+        channels = if (ids != null) { val byId = (Catalog.all + Catalog.freeChannels()).associateBy { it.id }; ids.toList().mapNotNull { byId[it] } }
             else (if (want < 0) Catalog.freeChannels() else Catalog.playableChannels()) // free channels zap among themselves
                 .filter { !intent.getBooleanExtra("hd", false) || it.hd } // opened from the HD tab: zap through HD only
         index = channels.indexOfFirst { it.id == want }
