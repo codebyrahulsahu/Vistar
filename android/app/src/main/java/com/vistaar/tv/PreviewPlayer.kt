@@ -7,6 +7,9 @@ import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import android.view.Gravity
+import android.view.GestureDetector
+import android.view.MotionEvent
+import android.widget.FrameLayout
 import android.graphics.Color
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -38,11 +41,25 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
     private var player: ExoPlayer? = null
     private var muted = true
     private var fullPlayback = false
+    private var menuOpen = false
+    fun controlsCanAutoHide() = fullPlayback && !menuOpen
+    fun setMenuOpen(open: Boolean) { menuOpen = open; notifyTransport(fullPlayback) }
     private val transportListeners = mutableListOf<(Boolean) -> Unit>()
     fun onTransportChanged(listener: (Boolean) -> Unit) { transportListeners.add(listener) }
     private fun notifyTransport(playing: Boolean) { transportListeners.toList().forEach { it(playing) } }
     fun setMuted(value: Boolean) { muted = value; player?.volume = if (muted || (previewBeforePlay && !fullPlayback)) 0f else 1f }
     fun isPlaying(): Boolean = player?.isPlaying == true
+    fun behindLive(): Long? {
+        val p = player ?: return null
+        if (!p.isCurrentMediaItemLive) return null
+        return behindLiveWindow(p.duration, p.currentPosition, p.isCurrentMediaItemSeekable)
+    }
+    fun goLive() { player?.let { if (it.isCurrentMediaItemLive && it.isCurrentMediaItemSeekable) it.seekToDefaultPosition() } }
+    fun seekRelative(delta: Long): Boolean {
+        val p = player ?: return false
+        val target = seekTarget(p.currentPosition, p.duration, delta, p.isCurrentMediaItemSeekable) ?: return false
+        p.seekTo(target); return true
+    }
     fun setCaptionLanguage(language: String?) { StreamCaptions.select(player, language); if (language == null) subtitles.setCues(emptyList()) }
     fun qualityHeights(): List<Int> = player?.currentTracks?.groups.orEmpty()
         .filter { it.type == C.TRACK_TYPE_VIDEO }
@@ -154,14 +171,46 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
 internal object SelectedChannel { var id: Long? = null }
 
 /** Controls stay unobtrusive over the picture and reappear when the preview is tapped. */
-internal fun previewAutoHide(container: ViewGroup, vararg controls: View) {
-    val hide = Runnable { controls.forEach { it.animate().alpha(0f).setDuration(200).withEndAction { it.visibility = View.INVISIBLE }.start() } }
+internal fun previewAutoHide(container: ViewGroup, player: PreviewPlayer, vararg controls: View) {
+    val hide = Runnable {
+        if (player.controlsCanAutoHide()) controls.forEach { it.animate().alpha(0f).setDuration(200).withEndAction { it.visibility = View.INVISIBLE }.start() }
+    }
     fun show() {
         container.removeCallbacks(hide)
         controls.forEach { it.animate().cancel(); it.visibility = View.VISIBLE; it.alpha = 1f }
-        container.postDelayed(hide, 4_000)
+        if (player.controlsCanAutoHide()) container.postDelayed(hide, 1_500)
     }
+    player.onTransportChanged { show() }
     container.setOnClickListener { show() }
+    val indicator = (container as? FrameLayout)?.let { frame ->
+        android.widget.TextView(container.context).apply {
+            gravity = Gravity.CENTER; setTextColor(Color.WHITE); textSize = 14f; visibility = View.GONE
+            val pad = container.context.mobileDp(10); setPadding(pad, pad, pad, pad)
+            background = rr(0xCC16191F.toInt(), container.context.mobileDp(22))
+            frame.addView(this, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        }
+    }
+    var firstX = 0f
+    val detector = GestureDetector(container.context, object : GestureDetector.SimpleOnGestureListener() {
+        override fun onDown(e: MotionEvent): Boolean { show(); return true }
+        override fun onDoubleTap(e: MotionEvent): Boolean { firstX = e.x; return true }
+        override fun onDoubleTapEvent(e: MotionEvent): Boolean {
+            if (e.actionMasked == MotionEvent.ACTION_UP) {
+                videoDoubleTapSeekDelta(firstX, e.x, container.width)?.let { delta ->
+                    if (player.seekRelative(delta)) indicator?.let { label ->
+                        val lp = label.layoutParams as FrameLayout.LayoutParams
+                        lp.gravity = Gravity.CENTER_VERTICAL or (if (delta < 0) Gravity.START else Gravity.END)
+                        lp.setMargins(container.context.mobileDp(12), 0, container.context.mobileDp(12), 0); label.layoutParams = lp
+                        label.text = if (delta < 0) "−10s" else "+10s"
+                        label.animate().cancel(); label.alpha = 1f; label.visibility = View.VISIBLE
+                        label.animate().setStartDelay(250).alpha(0f).setDuration(350).withEndAction { label.visibility = View.GONE }.start()
+                    }
+                }
+            }
+            return true
+        }
+    })
+    container.setOnTouchListener { _, event -> detector.onTouchEvent(event); true }
     controls.forEach { control ->
         control.setOnTouchListener { _, event -> if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) show(); false }
         control.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
@@ -229,4 +278,22 @@ internal fun previewHdHint(activity: Activity, player: PreviewPlayer): View = ac
     setPadding(activity.mobileDp(6), activity.mobileDp(3), activity.mobileDp(6), activity.mobileDp(3))
     background = rr(0xB016191F.toInt(), activity.mobileDp(6))
     player.onTransportChanged { playing -> visibility = if (playing) View.GONE else View.VISIBLE }
+}
+
+/** A live-edge action; missing or non-seekable timelines never fabricate an offset. */
+internal fun previewLiveBadge(activity: Activity, player: PreviewPlayer): View = activity.mobileText("● LIVE", 10, Color.WHITE, true).apply {
+    gravity = Gravity.CENTER; setPadding(activity.mobileDp(6), activity.mobileDp(3), activity.mobileDp(6), activity.mobileDp(3))
+    background = rr(N.LIVE, activity.mobileDp(4)); contentDescription = "Go live"
+    setOnClickListener { player.goLive() }
+    val tick = object : Runnable {
+        override fun run() {
+            val offset = player.behindLive()
+            text = if (offset != null && offset >= 2_000L) "GO LIVE (−${offset / 1000}s)" else "● LIVE"
+            postDelayed(this, 1_000)
+        }
+    }
+    addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(v: View) { removeCallbacks(tick); post(tick) }
+        override fun onViewDetachedFromWindow(v: View) { removeCallbacks(tick) }
+    })
 }
