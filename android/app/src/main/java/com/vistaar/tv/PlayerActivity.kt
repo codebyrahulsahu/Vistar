@@ -292,7 +292,7 @@ class PlayerActivity : Activity() {
     private var browseMatches: List<Channel> = emptyList()
     private var browseSnapshots: BrowseSnapshots? = null
     private var thumbnailReadyGeneration = -1
-    private lateinit var audioShortcut: View
+    private lateinit var audioShortcut: ImageView
     private var qualityPopup: android.widget.PopupWindow? = null
     private val phone get() = resources.configuration.smallestScreenWidthDp < 600
     private val canFloat get() = Build.VERSION.SDK_INT >= 26 && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
