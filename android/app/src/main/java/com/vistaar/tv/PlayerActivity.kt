@@ -48,6 +48,7 @@ import android.view.GestureDetector
 import android.view.SurfaceView
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.OrientationEventListener
 import android.view.ViewConfiguration
 import android.media.AudioManager
 import kotlin.math.roundToInt
@@ -245,6 +246,18 @@ class PlayerActivity : Activity() {
         }
     }
     private var immersive = false
+    private var homeLandscapeArmed = false
+    private val homeOrientation by lazy {
+        object : OrientationEventListener(this) {
+            override fun onOrientationChanged(orientation: Int) {
+                if (isPhysicalLandscape(orientation)) homeLandscapeArmed = true
+                else if (homeLandscapeArmed && isPhysicalPortrait(orientation) && !isFinishing &&
+                    !(Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode)) {
+                    homeLandscapeArmed = false; finish()
+                }
+            }
+        }
+    }
     private var landscapeFullscreen = false
     private val portraitPlayer get() = phone && portraitMode && !intent.getBooleanExtra("inline_origin", false)
     private lateinit var phoneRoot: LinearLayout
@@ -1913,10 +1926,12 @@ class PlayerActivity : Activity() {
         super.onResume()
         if (sleepDeadline != 0L && SystemClock.elapsedRealtime() >= sleepDeadline) { sleepExpiry.run(); return }
         previewScreenResumed = true
+        if (intent.getBooleanExtra("home_rotation", false) && homeOrientation.canDetectOrientation()) homeOrientation.enable()
         syncBrowseSnapshots()
     }
     override fun onPause() {
         previewScreenResumed = false
+        if (intent.getBooleanExtra("home_rotation", false)) homeOrientation.disable()
         browseSnapshots?.pause()
         super.onPause()
     }

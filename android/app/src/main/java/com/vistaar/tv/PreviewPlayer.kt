@@ -11,6 +11,7 @@ import android.graphics.Color
 import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.recyclerview.widget.RecyclerView
+import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
@@ -33,6 +34,18 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
     private var transportListener: ((Boolean) -> Unit)? = null
     fun onTransportChanged(listener: (Boolean) -> Unit) { transportListener = listener }
     fun setMuted(value: Boolean) { muted = value; player?.volume = if (muted) 0f else 1f }
+    fun isPlaying(): Boolean = player?.isPlaying == true
+    fun qualityHeights(): List<Int> = player?.currentTracks?.groups.orEmpty()
+        .filter { it.type == C.TRACK_TYPE_VIDEO }
+        .flatMap { group -> (0 until group.length).filter { group.isTrackSupported(it) }.map { group.getTrackFormat(it).height } }
+        .filter { it > 0 }.distinct().sortedDescending()
+    fun setQualityHeight(height: Int?) {
+        player?.let { p ->
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                .setMaxVideoSize(Int.MAX_VALUE, height ?: Int.MAX_VALUE).build()
+        }
+    }
     fun togglePlayback(): Boolean {
         val p = player ?: return false
         if (p.playWhenReady) p.pause() else p.play()

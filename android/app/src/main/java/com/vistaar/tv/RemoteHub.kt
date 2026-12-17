@@ -197,5 +197,20 @@ object RemoteHub {
 
 /** Application class: lets [RemoteHub] know which screen is in front. */
 class App : Application() {
-    override fun onCreate() { super.onCreate(); Store.init(this); RemoteHub.track(this); EpgSync.schedule(this) }
+    override fun onCreate() {
+        super.onCreate(); Store.init(this); RemoteHub.track(this); EpgSync.schedule(this)
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityCreated(activity: Activity, state: Bundle?) {
+                val mobile = activity.resources.configuration.smallestScreenWidthDp < 600 &&
+                    activity.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN)
+                if (mobile && activity !is PlayerActivity) activity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            }
+            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivityStopped(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
+    }
 }
