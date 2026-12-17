@@ -113,8 +113,9 @@ object Catalog {
     }
     fun clearRecents() { Store.prefs.edit().remove("recent").apply() }
 
-    /** Number shown for a channel: its position among the channels the plan includes. */
-    fun numberOf(id: Long) = (if (id < 0) Free.shown else playableChannels()).indexOfFirst { it.id == id } + 1
+    /** One number space shared by Jio and free channels, in their existing catalogue order. */
+    fun numberedChannels(): List<Channel> = (playableChannels() + freeChannels()).distinctBy { it.id }
+    fun numberOf(id: Long) = numberedChannels().indexOfFirst { it.id == id } + 1
 
     fun clearFavs() {
         favs.clear(); Store.prefs.edit().remove("favs").remove("favNames").remove("favOrder").apply()

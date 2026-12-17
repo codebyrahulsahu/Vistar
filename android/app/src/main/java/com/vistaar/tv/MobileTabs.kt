@@ -18,8 +18,7 @@ internal val mobileTabs = listOf(
     MobileTab("Home", HomeActivity::class.java, R.drawable.ic_tab_home),
     MobileTab("Jio TV", LiveTvActivity::class.java, R.drawable.ic_tab_jio),
     MobileTab("TV", FreeTvActivity::class.java, R.drawable.ic_tab_tv),
-    MobileTab("Favourites", FavoritesActivity::class.java, R.drawable.ic_star_outline),
-    MobileTab("YouTube", YouTubeActivity::class.java, R.drawable.ic_tab_youtube)
+    MobileTab("Favourites", FavoritesActivity::class.java, R.drawable.ic_star_outline)
 )
 
 /** Keep tab activities in the task when possible; no activity animation moves the chrome. */
@@ -48,11 +47,12 @@ internal fun Activity.resumeMobileTab(content: View?) {
 }
 
 internal class MobileTabBar(private val activity: Activity, current: Class<*>) : FrameLayout(activity) {
-    private val selected = mobileTabs.indexOfFirst { it.target == current }.coerceAtLeast(0)
+    private val selected = mobileTabs.indexOfFirst { it.target == current }
     private val indicator = View(activity).apply { background = rr(0xCC006E69.toInt(), activity.mobileDp(14), 0xAA19D6C1.toInt(), activity.mobileDp(1)) }
     private var motion: ValueAnimator? = null
     init {
         tag = TAB_BAR_TAG
+        indicator.visibility = if (selected < 0) View.INVISIBLE else View.VISIBLE
         setPadding(activity.mobileDp(5), activity.mobileDp(5), activity.mobileDp(5), activity.mobileDp(5))
         background = rr(0xF20E141E.toInt(), activity.mobileDp(18), 0x66465665, activity.mobileDp(1))
         addView(indicator, LayoutParams(0, -1))
@@ -77,7 +77,7 @@ internal class MobileTabBar(private val activity: Activity, current: Class<*>) :
         indicator.translationX = (selected * (w - paddingLeft - paddingRight) / mobileTabs.size).toFloat()
     }
     fun animateFrom(from: Int) {
-        if (from !in mobileTabs.indices || from == selected) return
+        if (selected < 0 || from !in mobileTabs.indices || from == selected) return
         post {
             val cell = (width - paddingLeft - paddingRight).toFloat() / mobileTabs.size
             if (cell <= 0) return@post

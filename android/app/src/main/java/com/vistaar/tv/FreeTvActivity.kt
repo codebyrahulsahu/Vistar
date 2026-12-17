@@ -55,7 +55,7 @@ open class FreeTvActivity : Activity() {
     private var cat: String? = null
     private var channels: List<Channel> = emptyList()
     private var previewCh: Channel? = null
-    private val pp by lazy { PreviewPlayer(this) }
+    private val pp by lazy { PreviewPlayer(this, previewBeforePlay = true) }
     private var previewMuted = true
     private val ui = Handler(Looper.getMainLooper())
 

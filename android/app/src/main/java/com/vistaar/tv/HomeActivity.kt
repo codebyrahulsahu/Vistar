@@ -60,7 +60,15 @@ class HomeActivity : Activity() {
     private lateinit var column: LinearLayout
     private lateinit var newCatRow: () -> Section
     private var heroCh: Channel? = null
-    private val homePlayerLazy = lazy { HomeInlinePlayer(this) { openHomeFullscreen() } }
+    private var homeActiveList: List<Channel> = emptyList()
+    private val homePlayerLazy = lazy { HomeInlinePlayer(this, { openHomeFullscreen() }, { stepHomeChannel(-1) }, { stepHomeChannel(1) }) }
+    private fun stepHomeChannel(direction: Int) {
+        val list = homeActiveList.ifEmpty { homePool() }
+        val index = list.indexOfFirst { it.id == heroCh?.id }
+        if (index < 0 || list.isEmpty()) return
+        val ch = list[(index + direction + list.size) % list.size]
+        Catalog.pushRecent(ch.id); heroCh = ch; bindHero(ch); refreshRows()
+    }
     private val homePlayer by homePlayerLazy
     private var homeForeground = false
     private var homeRotationArmed = false
@@ -283,7 +291,8 @@ class HomeActivity : Activity() {
         val ch = heroCh ?: return
         if (homeFullscreenOpen) return
         homeFullscreenOpen = true; homeRotationArmed = false
-        val ids = (listOf(ch.id) + (Catalog.playableChannels() + Catalog.freeChannels()).map { it.id }).distinct().toLongArray()
+        val list = homeActiveList.ifEmpty { homePool() }
+        val ids = (if (list.any { it.id == ch.id }) list else listOf(ch) + list).map { it.id }.distinct().toLongArray()
         startActivityForResult(Intent(this, PlayerActivity::class.java).putExtra("id", ch.id).putExtra("ids", ids)
             .putExtra("fullscreen", true).putExtra("inline_origin", true).putExtra("home_rotation", true), HOME_FULLSCREEN)
     }
@@ -301,6 +310,7 @@ class HomeActivity : Activity() {
 
     private fun play(ch: Channel, from: Section? = null) {
         if (phone) {
+            homeActiveList = from?.all?.takeIf { row -> row.any { it.id == ch.id } } ?: homePool()
             Catalog.pushRecent(ch.id); heroCh = ch; bindHero(ch); refreshRows()
             scroll.smoothScrollTo(0, 0)
         } else {
