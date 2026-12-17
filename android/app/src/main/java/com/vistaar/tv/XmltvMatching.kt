@@ -34,18 +34,31 @@ internal fun normalizeXmltvName(value: String): String {
     return name.replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim().replace(Regex("\\s+"), " ")
 }
 
-/** Exact playlist tvg-id takes precedence. Ambiguous names are not guessed. */
+/** Match each source independently so a free and a Jio copy of the same channel can both receive EPG. */
 internal class XmltvChannelMatcher(channels: List<Channel>) {
+    private fun nameKey(value: String) = normalizeXmltvName(value).replace(" ", "")
     private val byId = channels.filter { it.tvgId.isNotBlank() }.groupBy { it.tvgId.trim().lowercase(Locale.ROOT) }
-    private val byName = channels.groupBy { normalizeXmltvName(it.name) }
+    private val byName = channels.groupBy { nameKey(it.name) }
+    private val jioById = channels.filter { it.id > 0 }.associateBy { it.id }
 
     fun match(xmlId: String, displayNames: List<String>): List<Long> {
-        val exact = byId[xmlId.trim().lowercase(Locale.ROOT)]
-        if (exact != null) return exact.map { it.id }.distinct()
-        val candidates = displayNames.asSequence().map(::normalizeXmltvName).filter { it.isNotEmpty() }
-            .mapNotNull { name -> byName[name]?.takeIf { it.map { ch -> ch.id }.distinct().size == 1 }?.firstOrNull() }
-            .map { it.id }.distinct().toList()
-        return if (candidates.size == 1) candidates else emptyList()
+        val normalizedId = xmlId.trim().lowercase(Locale.ROOT)
+        // The India XMLTV feed uses jio_<channel_id> when it has no external XMLTV ID.
+        val nativeJio = normalizedId.takeIf { it.startsWith("jio_") }?.removePrefix("jio_")?.toLongOrNull()?.let { jioById[it] }
+        val exact = (byId[normalizedId].orEmpty() + listOfNotNull(nativeJio)).distinctBy { it.id }
+        val exactNames = exact.map { nameKey(it.name) }.toSet()
+        val nameCandidates = displayNames.asSequence().map { name -> name to nameKey(name) }
+            .filter { (_, key) -> key.isNotEmpty() && (exact.isEmpty() || key in exactNames) }
+            .mapNotNull { (name, key) ->
+                val group = byName[key] ?: return@mapNotNull null
+                val resolved = group.groupBy { it.id < 0 }.values.flatMap { sameSource ->
+                    val distinct = sameSource.distinctBy { it.id }
+                    if (distinct.size <= 1) distinct
+                    else distinct.filter { it.name.trim().equals(name.trim(), ignoreCase = true) }.takeIf { it.size == 1 }.orEmpty()
+                }
+                resolved.takeIf { it.isNotEmpty() }
+            }.firstOrNull().orEmpty()
+        return (exact + nameCandidates).map { it.id }.distinct()
     }
 }
 

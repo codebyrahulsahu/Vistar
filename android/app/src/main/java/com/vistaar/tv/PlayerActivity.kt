@@ -135,6 +135,7 @@ class PlayerActivity : Activity() {
     private val xmltvScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var xmltvJob: Job? = null
     private var xmltvWindow = XmltvWindow(null, null)
+    private var lastEpgUiState = ""
     private var pendingShowReminder: Pair<Long, Program>? = null
     private val reminderPermissionCode = 806
     private lateinit var detailDescription: TextView
@@ -867,23 +868,31 @@ class PlayerActivity : Activity() {
     private fun observeXmltv(ch: Channel) {
         xmltvJob?.cancel()
         xmltvWindow = XmltvWindow(null, null)
-        if (!phone || ch.id >= 0) return // Jio channels retain their existing native guide.
+        if (!phone) return
         xmltvJob = xmltvScope.launch {
             try {
                 val dao = withContext(Dispatchers.IO) { XmltvDatabase.get(applicationContext).programmes() }
                 val clock = flow { while (true) { emit(System.currentTimeMillis()); delay(30_000) } }
+                var lastLogged: XmltvWindow? = null
                 dao.observe(ch.id).combine(clock) { entries, now ->
                     selectXmltvWindow(entries.map { Program(0, it.title, "", it.startTimeMs, it.stopTimeMs, it.description) }, now)
                 }.flowOn(Dispatchers.Default).collect { window ->
-                    if (channels.getOrNull(index)?.id == ch.id) { xmltvWindow = window; updateEpgRow(ch) }
+                    if (channels.getOrNull(index)?.id == ch.id) {
+                        if (lastLogged != window) {
+                            android.util.Log.d("EPG_DEBUG", "UI channel=${ch.id} cachedCurrent=${window.current != null} cachedNext=${window.next != null}")
+                            lastLogged = window
+                        }
+                        xmltvWindow = window; updateEpgRow(ch)
+                    }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (_: Exception) { android.util.Log.d("XmltvSync", "Cached schedule unavailable") }
+            catch (e: Exception) { android.util.Log.d("EPG_DEBUG", "UI channel=${ch.id} cache error=${e.javaClass.simpleName}") }
         }
     }
 
-    private fun epgCurrent(): Program? = if (channels.getOrNull(index)?.id?.let { it < 0 } == true) xmltvWindow.current else program
-    private fun epgNext(): Program? = if (channels.getOrNull(index)?.id?.let { it < 0 } == true) xmltvWindow.next else upcoming
+    // Keep native Jio EPG when it is valid, and use XMLTV whenever native data is absent.
+    private fun epgCurrent(): Program? = program?.takeIf { System.currentTimeMillis() in it.start until it.end } ?: xmltvWindow.current
+    private fun epgNext(): Program? = upcoming?.takeIf { it.start > System.currentTimeMillis() } ?: xmltvWindow.next
 
     private fun updateEpgRow(ch: Channel) {
         if (!::detailEpgRow.isInitialized) return
@@ -892,6 +901,8 @@ class PlayerActivity : Activity() {
         val next = epgNext()?.takeIf { replay == null && it.start > now }
         val parts = listOfNotNull(current?.let { "Now: ${it.title}" }, next?.let { "Next: ${it.title} (${fmt(it.start)})" })
         detailEpgRow.visibility = if (parts.isEmpty()) View.GONE else View.VISIBLE
+        val state = "channel=${ch.id} visible=${parts.isNotEmpty()} currentStart=${current?.start} nextStart=${next?.start}"
+        if (state != lastEpgUiState) { android.util.Log.d("EPG_DEBUG", "UI emitted $state"); lastEpgUiState = state }
         detailEpgText.text = parts.joinToString(" · ")
         reminderBell.visibility = if (next == null) View.GONE else View.VISIBLE
         val saved = next != null && ShowReminders.contains(this, ch.id, next.start)

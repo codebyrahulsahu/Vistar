@@ -27,7 +27,6 @@ import org.json.JSONArray
 import java.io.BufferedInputStream
 import java.util.UUID
 import java.util.concurrent.TimeUnit
-import java.util.zip.GZIPInputStream
 
 private val Context.epgSettings by preferencesDataStore(name = "xmltv_settings")
 
@@ -53,11 +52,13 @@ internal object EpgSync {
     private val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
     fun schedule(context: Context) {
         val manager = WorkManager.getInstance(context)
+        Log.d("EPG_DEBUG", "Scheduling XMLTV periodic (12h) and initial (2s) work")
         manager.enqueueUniquePeriodicWork("xmltv-periodic", ExistingPeriodicWorkPolicy.KEEP,
             PeriodicWorkRequestBuilder<EpgSyncWorker>(12, TimeUnit.HOURS).setConstraints(constraints).setInitialDelay(12, TimeUnit.HOURS).build())
         enqueueInitial(context)
     }
     fun enqueueInitial(context: Context, replace: Boolean = false) {
+        Log.d("EPG_DEBUG", "Enqueue XMLTV initial work replace=$replace")
         WorkManager.getInstance(context).enqueueUniqueWork("xmltv-initial", if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
             OneTimeWorkRequestBuilder<EpgSyncWorker>().setConstraints(constraints).setInitialDelay(2, TimeUnit.SECONDS).build())
     }
@@ -66,52 +67,59 @@ internal object EpgSync {
 class EpgSyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         serial.withLock {
+            Log.d("EPG_DEBUG", "XMLTV worker started, attempt=$runAttemptCount")
             try { sync() } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (_: Exception) { Log.d("XmltvSync", "Background schedule sync failed"); Result.retry() }
+            catch (e: Exception) { Log.d("EPG_DEBUG", "XMLTV worker failed: ${e.javaClass.simpleName}"); Result.retry() }
         }
     }
 
     private suspend fun sync(): Result {
         val sourceUrl = Store.playlistUrl
-        val playlist = Free.cachedPlaylist() ?: return Result.retry()
-        val channels = Free.parse(playlist).first?.first.orEmpty()
-        if (channels.isEmpty()) return Result.retry()
-        val urls = xmltvSourceOrder(xmltvHeaderUrls(playlist), XmltvConfig.fallbacks(applicationContext))
+        val playlist = Free.cachedPlaylist()
+        val freeChannels = playlist?.let { Free.parse(it).first?.first }.orEmpty()
+        val jioChannels = Catalog.loadSaved()
+        val channels = xmltvCandidateChannels(freeChannels, jioChannels)
+        Log.d("EPG_DEBUG", "XMLTV catalog: playlist=${freeChannels.size}, Jio=${jioChannels.size}, header=${playlist != null}")
+        if (channels.isEmpty()) { Log.d("EPG_DEBUG", "No cached channels yet; retrying"); return Result.retry() }
+        val urls = xmltvSourceOrder(playlist?.let(::xmltvHeaderUrls).orEmpty(), XmltvConfig.fallbacks(applicationContext))
         val dao = XmltvDatabase.get(applicationContext).programmes()
         dao.clearStaging()
-        val http = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).callTimeout(45, TimeUnit.SECONDS).build()
+        val http = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).callTimeout(120, TimeUnit.SECONDS).build()
         for (url in urls) {
             currentCoroutineContext().ensureActive()
             if (isStopped) return Result.retry()
             val batch = UUID.randomUUID().toString()
+            val safeUrl = url.substringBefore('?').substringBefore('#').replace(Regex("(://)[^/@]+@"), "$1")
+            Log.d("EPG_DEBUG", "Fetching XMLTV source=$safeUrl")
             try {
                 val context = currentCoroutineContext()
                 val call = http.newCall(Request.Builder().url(url).header("Accept-Encoding", "identity").build())
                 call.execute().use { response ->
+                    Log.d("EPG_DEBUG", "XMLTV HTTP status=${response.code} source=$safeUrl")
                     if (!response.isSuccessful) throw IllegalStateException("HTTP error")
                     val body = response.body ?: throw IllegalStateException("Empty feed")
-                    BufferedInputStream(body.byteStream()).use { input ->
-                        input.mark(2)
-                        val gzip = input.read() == 0x1f && input.read() == 0x8b
-                        input.reset()
-                        val stream = if (gzip) GZIPInputStream(input) else input
-                        stream.use {
+                    openXmltvStream(body.byteStream()).use { decoded ->
+                        Log.d("EPG_DEBUG", "XMLTV stream gzipLayers=${decoded.gzipLayers} source=$safeUrl")
+                        run {
                             val buffer = ArrayList<XmltvStaged>(256)
-                            val count = parseXmltv(it, channels, System.currentTimeMillis()) { id, p ->
+                            var stats = XmltvParseStats()
+                            val count = parseXmltv(decoded.stream, channels, System.currentTimeMillis(), onStats = { stats = it }) { id, p ->
                                 context.ensureActive()
                                 if (isStopped) throw kotlinx.coroutines.CancellationException("Stopped")
                                 buffer.add(XmltvStaged(batch, id, p.start, p.end, p.title, p.desc))
                                 if (buffer.size >= 256) { dao.stage(buffer.toList()); buffer.clear() }
                             }
                             if (buffer.isNotEmpty()) dao.stage(buffer)
+                            Log.d("EPG_DEBUG", "XMLTV source=$safeUrl channels=${stats.channels} matchedChannels=${stats.matchedChannels} programmesParsed=${stats.programmes} programmesMatched=${stats.matchedProgrammes} stored=$count")
                             context.ensureActive()
                             if (count == 0 || isStopped || Store.playlistUrl != sourceUrl || !dao.commitBatch(batch, System.currentTimeMillis())) throw IllegalStateException("No matching programmes")
                         }
                     }
                 }
+                Log.d("EPG_DEBUG", "XMLTV sync committed source=$safeUrl")
                 return Result.success()
             } catch (e: kotlinx.coroutines.CancellationException) { dao.clearBatch(batch); throw e }
-            catch (_: Exception) { dao.clearBatch(batch); Log.d("XmltvSync", "Schedule source unavailable") }
+            catch (e: Exception) { dao.clearBatch(batch); Log.d("EPG_DEBUG", "XMLTV source failed=$safeUrl error=${e.javaClass.simpleName}") }
         }
         return Result.retry()
     }
