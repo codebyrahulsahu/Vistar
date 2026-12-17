@@ -666,6 +666,7 @@ class PlayerActivity : Activity() {
                 it.background = glass(16)
             }
         }
+        val pipButton = headerIcon(R.drawable.ic_pip, "Picture in picture") { enterFloatingPlayer() }
         mobileHeader = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL; setPadding(dp(5), dp(4), dp(5), dp(4))
             addView(back, LinearLayout.LayoutParams(dp(42), dp(42)))
@@ -683,6 +684,7 @@ class PlayerActivity : Activity() {
                     addView(mobileGoLive, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(4) })
                 })
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8); marginEnd = dp(6) })
+            if (canFloat) addView(pipButton, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(4) })
             recordStatus?.let { addView(it, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(4) }) }
             recordCard?.let { addView(it, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(4) }) }
             addView(touchLabel("⋮", 24f).apply {
