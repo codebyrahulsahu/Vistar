@@ -4,10 +4,12 @@ import android.content.Intent
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.os.Bundle
+import android.os.SystemClock
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
@@ -26,6 +28,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+/** Keeps double taps confined to the same channel and the system double-tap interval. */
+internal class ChannelTapTracker(private val timeoutMs: Long) {
+    private var lastId: Long? = null
+    private var lastTime = 0L
+    fun reset() { lastId = null }
+    fun tap(id: Long, time: Long): Boolean {
+        val doubleTap = lastId == id && time >= lastTime && time - lastTime <= timeoutMs
+        if (doubleTap) reset() else { lastId = id; lastTime = time }
+        return doubleTap
+    }
+}
+
 /** Portrait three-column Jio TV browser. Data and preview artwork are read from local caches only. */
 internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -40,6 +54,7 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
     private val channelList = RecyclerView(activity)
     private val categories = CategoryAdapter()
     private val channelAdapter = ChannelAdapter()
+    private val channelTaps = ChannelTapTracker(ViewConfiguration.getDoubleTapTimeout().toLong())
     private val genreTab = activity.mobileText("Genre", 11, Color.WHITE, true)
     private val languageTab = activity.mobileText("Language", 11, Color.WHITE, true)
     private val image = ImageView(activity).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
@@ -93,6 +108,11 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
                 addView(categoryList, LinearLayout.LayoutParams(-1, 0, 1f))
             }, LinearLayout.LayoutParams(0, -1, 0.95f))
             channelList.layoutManager = LinearLayoutManager(context); channelList.adapter = channelAdapter; channelList.itemAnimator = null
+            channelList.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                    if (newState != RecyclerView.SCROLL_STATE_IDLE) channelTaps.reset()
+                }
+            })
             addView(channelList, LinearLayout.LayoutParams(0, -1, 1.55f).apply { marginStart = dp(3) })
             addView(ScrollView(context).apply {
                 isVerticalScrollBarEnabled = false
@@ -133,23 +153,24 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
         Catalog.start(false)
         updateChannels()
     }
-    fun pause() { Catalog.onChange = null; previewJob?.cancel(); snapshotJob?.cancel() }
+    fun pause() { channelTaps.reset(); Catalog.onChange = null; previewJob?.cancel(); snapshotJob?.cancel() }
     private fun updateChannels() { all = Catalog.playableChannels(); refresh() }
     fun save(out: Bundle) { out.putBoolean("mobileGenre", genre); out.putInt("mobileCategory", category); out.putLong("mobileSelected", selectedId) }
     fun close() { previewJob?.cancel(); snapshotJob?.cancel(); scope.cancel() }
     private fun selected() = filtered.firstOrNull { it.id == selectedId }
-    private fun switchMode(value: Boolean) { if (genre != value) { genre = value; category = -1; Store.prefs.edit().putBoolean("liveByGenre", value).apply(); refresh() } }
+    private fun switchMode(value: Boolean) { if (genre != value) { channelTaps.reset(); genre = value; category = -1; Store.prefs.edit().putBoolean("liveByGenre", value).apply(); refresh() } }
     private fun key(ch: Channel) = if (genre) (if (ch.cat in GENRES) ch.cat else 0) else ch.lang
     private fun refresh() {
         genreTab.background = rr(if (genre) N.SEL else N.SURFACE, dp(8)); languageTab.background = rr(if (!genre) N.SEL else N.SURFACE, dp(8))
         val grouped = all.groupBy(::key)
         val keys = if (genre) (GENRES.keys + 0).filter { it in grouped } else grouped.keys.sorted()
         categories.items = listOf(Triple(-1, "All channels", all.size)) + keys.map { Triple(it, if (genre) GENRES[it] ?: "Other" else langName(it), grouped[it]?.size ?: 0) }
-        if (categories.items.none { it.first == category }) category = -1
+        if (categories.items.none { it.first == category } && !Catalog.scanning) category = -1
         categories.notifyDataSetChanged()
         filtered = if (category == -1) all else all.filter { key(it) == category }
         channelAdapter.notifyDataSetChanged()
-        if (selectedId !in filtered.map { it.id }) selectedId = filtered.firstOrNull()?.id ?: -1L
+        if (selectedId !in filtered.map { it.id } && !Catalog.scanning) selectedId = filtered.firstOrNull()?.id ?: -1L
+        else if (selectedId == -1L && filtered.isNotEmpty()) selectedId = filtered.first().id
         selected()?.let { bindPreview(it) } ?: clearPreview()
     }
     fun select(id: Long) { if (filtered.any { it.id == id }) { selectedId = id; channelAdapter.notifyDataSetChanged(); selected()?.let(::bindPreview) } }
@@ -186,7 +207,7 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
         override fun onCreateViewHolder(parent: ViewGroup, type: Int): Holder = Holder(text("", 11, N.TEXT2).apply { minHeight = dp(42); gravity = Gravity.CENTER_VERTICAL; setPadding(dp(5), dp(4), dp(3), dp(4)); maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
         override fun onBindViewHolder(h: Holder, pos: Int) {
             val c = items[pos]; h.label.text = "${c.second}  ${c.third}"; h.label.background = rr(if (category == c.first) N.SEL else Color.TRANSPARENT, dp(8))
-            h.label.setOnClickListener { category = c.first; refresh(); channelList.scrollToPosition(0) }
+            h.label.setOnClickListener { channelTaps.reset(); category = c.first; refresh(); channelList.scrollToPosition(0) }
         }
     }
     private inner class ChannelAdapter : RecyclerView.Adapter<ChannelAdapter.Holder>() {
@@ -209,7 +230,9 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
         override fun onBindViewHolder(h: Holder, pos: Int) {
             h.job?.cancel(); val ch = filtered[pos]
             h.num.text = Catalog.numberOf(ch.id).toString(); h.logo.bindCached(ch); h.name.text = Catalog.label(ch); h.programme.text = ""; h.progress.progress = 0
-            h.row.background = rr(if (ch.id == selectedId) N.SEL else Color.TRANSPARENT, dp(8)); h.row.setOnClickListener { select(ch.id) }
+            h.row.background = rr(if (ch.id == selectedId) N.SEL else Color.TRANSPARENT, dp(8)); h.row.setOnClickListener {
+                if (channelTaps.tap(ch.id, SystemClock.uptimeMillis())) play(ch) else select(ch.id)
+            }
             h.job = scope.launch {
                 try {
                     val dao = withContext(Dispatchers.IO) { XmltvDatabase.get(activity).programmes() }
