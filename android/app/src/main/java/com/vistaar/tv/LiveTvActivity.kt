@@ -191,11 +191,12 @@ class LiveTvActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
         super.onActivityResult(req, res, data)
-        if (req == REQ_PLAY) data?.getLongExtra("id", -1)?.let { id ->
-            if (id >= 0) { if (mobileJio != null) mobileJio?.restorePlayerChannel(id) else {
+        if (req == REQ_PLAY && data?.hasExtra("id") == true) {
+            val id = data.getLongExtra("id", 0L)
+            if (mobileJio != null) mobileJio?.restorePlayerChannel(id) else {
                 val pos = channels.indexOfFirst { c -> c.id == id }
                 if (pos >= 0) { preview(channels[pos]); chList.smoothScrollAndFocus(pos) }
-            } }
+            }
         }
     }
 

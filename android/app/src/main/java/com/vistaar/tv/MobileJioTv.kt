@@ -52,6 +52,7 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
     private var filtered: List<Channel> = emptyList()
     private var genre = state?.getBoolean("mobileGenre") ?: Store.prefs.getBoolean("liveByGenre", true)
     private var category = state?.getInt("mobileCategory") ?: -1
+    private var universalMode = state?.getBoolean("mobileUniversal") ?: false
     private var selectedId = state?.getLong("mobileSelected") ?: -1L
     private val categoryList = RecyclerView(activity)
     private val channelList = RecyclerView(activity)
@@ -159,12 +160,14 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
             addView(more, FrameLayout.LayoutParams(dp(32), dp(32), Gravity.TOP or Gravity.END).apply { setMargins(0, dp(4), dp(4), 0) })
             addView(mute, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.END).apply { setMargins(0, dp(4), dp(76), 0) })
             addView(fullScreen, FrameLayout.LayoutParams(-2, dp(20), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(2) })
+            val keypad = inlineChannelPad(activity, livePreview) { selectNumberedChannel(it) }
+            addView(keypad, FrameLayout.LayoutParams(dp(32), dp(32), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(4), dp(4)) })
             val transport = inlinePreviewTransport(activity, livePreview, { stepPreview(-1) }, { stepPreview(1) })
             addView(transport, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
             addView(previewHdHint(activity, livePreview), FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { setMargins(dp(4), 0, 0, dp(4)) })
             val live = previewLiveBadge(activity, livePreview)
             addView(live, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(4), dp(4), 0, 0) })
-            previewAutoHide(this, livePreview, mute, fullScreen, transport, caption, more, live)
+            previewAutoHide(this, livePreview, mute, fullScreen, transport, caption, more, live, keypad)
         }
         bindPreviewExpansion(art, livePreview) { expansion = it; art.requestLayout() }
         addView(art, LinearLayout.LayoutParams(-1, -2))
@@ -195,19 +198,19 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
     }
     fun pause() { foreground = false; active = false; orientation.pause(); previewChannelId = null; livePreview.release(); channelTaps.reset(); Catalog.onChange = null; previewJob?.cancel(); snapshotJob?.cancel() }
     private fun updateChannels() { all = Catalog.playableChannels(); refresh() }
-    fun save(out: Bundle) { out.putBoolean("mobileGenre", genre); out.putInt("mobileCategory", category); out.putLong("mobileSelected", selectedId) }
+    fun save(out: Bundle) { out.putBoolean("mobileGenre", genre); out.putInt("mobileCategory", category); out.putBoolean("mobileUniversal", universalMode); out.putLong("mobileSelected", selectedId) }
     fun close() { active = false; orientation.pause(); signIn.close(); livePreview.close(); previewJob?.cancel(); snapshotJob?.cancel(); scope.cancel() }
     private fun selected() = filtered.firstOrNull { it.id == selectedId }
-    private fun switchMode(value: Boolean) { if (genre != value) { channelTaps.reset(); genre = value; category = -1; Store.prefs.edit().putBoolean("liveByGenre", value).apply(); refresh() } }
+    private fun switchMode(value: Boolean) { if (genre != value || universalMode) { channelTaps.reset(); universalMode = false; genre = value; category = -1; Store.prefs.edit().putBoolean("liveByGenre", value).apply(); refresh() } }
     private fun key(ch: Channel) = if (genre) (if (ch.cat in GENRES) ch.cat else 0) else ch.lang
     private fun refresh() {
         genreTab.background = rr(if (genre) N.SEL else N.SURFACE, dp(8)); languageTab.background = rr(if (!genre) N.SEL else N.SURFACE, dp(8))
         val grouped = all.groupBy(::key)
         val keys = if (genre) (GENRES.keys + 0).filter { it in grouped } else grouped.keys.sorted()
-        categories.items = listOf(Triple(-1, "All channels", all.size)) + keys.map { Triple(it, if (genre) GENRES[it] ?: "Other" else langName(it), grouped[it]?.size ?: 0) }
+        categories.items = listOf(Triple(-1, "All channels", if (universalMode) Catalog.numberedChannels().size else all.size)) + keys.map { Triple(it, if (genre) GENRES[it] ?: "Other" else langName(it), grouped[it]?.size ?: 0) }
         if (categories.items.none { it.first == category } && !Catalog.scanning) category = -1
         categories.notifyDataSetChanged()
-        filtered = if (category == -1) all else all.filter { key(it) == category }
+        filtered = if (universalMode) Catalog.numberedChannels() else if (category == -1) all else all.filter { key(it) == category }
         if (selectedId !in filtered.map { it.id } && !Catalog.scanning) selectedId = filtered.firstOrNull()?.id ?: -1L
         else if (selectedId == -1L && filtered.isNotEmpty()) selectedId = filtered.first().id
         channelAdapter.notifyDataSetChanged()
@@ -216,6 +219,14 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
     fun restorePlayerChannel(id: Long) {
         val pos = filtered.indexOfFirst { it.id == id }
         if (pos >= 0) select(id)
+        else Catalog.numberedChannels().firstOrNull { it.id == id }?.let { selectNumberedChannel(it) }
+    }
+    private fun selectNumberedChannel(ch: Channel) {
+        if (filtered.none { it.id == ch.id }) {
+            universalMode = true; category = -1; selectedId = ch.id; refresh()
+            val position = filtered.indexOfFirst { it.id == ch.id }
+            if (position >= 0) channelList.smoothScrollToPosition(position)
+        } else select(ch.id, immediate = true)
     }
     private fun stepPreview(delta: Int) {
         if (filtered.isEmpty()) return
@@ -231,7 +242,7 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
         previewJob?.cancel(); snapshotJob?.cancel(); image.setImageDrawable(null); previewLogo.bind(ch)
         if (active && (previewChannelId != ch.id || immediate)) { previewChannelId = ch.id; livePreview.show(ch, immediate) }
         previewName.text = "${Catalog.numberOf(ch.id)} · ${Catalog.label(ch)}"
-        previewTag.text = listOfNotNull("Jio TV", langName(ch.lang), if (ch.hd) "HD" else null).joinToString(" · ")
+        previewTag.text = listOfNotNull(if (ch.id < 0) "TV" else "Jio TV", langName(ch.lang), if (ch.hd) "HD" else null).joinToString(" · ")
         previewShow.text = ""; previewTime.text = ""; previewDesc.text = ""; bar.progress = 0
         previewJob = scope.launch {
             try {
@@ -261,7 +272,7 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
         override fun onBindViewHolder(h: Holder, pos: Int) {
             val c = items[pos]
             h.row.bindSplitCategory(c.second, c.third.toString(), category == c.first)
-            h.row.setOnClickListener { channelTaps.reset(); category = c.first; refresh(); channelList.scrollToPosition(0) }
+            h.row.setOnClickListener { channelTaps.reset(); universalMode = false; category = c.first; refresh(); channelList.scrollToPosition(0) }
         }
     }
     private inner class ChannelAdapter : RecyclerView.Adapter<ChannelAdapter.Holder>() {

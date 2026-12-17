@@ -53,6 +53,7 @@ open class FreeTvActivity : Activity() {
 
     private var cats: List<Cat> = emptyList()
     private var cat: String? = null
+    private var universalMode = false
     private var channels: List<Channel> = emptyList()
     private var previewCh: Channel? = null
     private val pp by lazy { PreviewPlayer(this, previewBeforePlay = true) }
@@ -117,10 +118,12 @@ open class FreeTvActivity : Activity() {
             addView(mute, FrameLayout.LayoutParams(size(44, 28), size(44, 28), Gravity.TOP or Gravity.END).apply { setMargins(0, size(20, 4), size(20, 76), 0) })
             addView(watchBtn, FrameLayout.LayoutParams(-2, size(60, 38), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = size(20, 4) })
             if (mobile) {
+                val keypad = inlineChannelPad(this@FreeTvActivity, pp) { selectNumberedChannel(it) }
+                addView(keypad, FrameLayout.LayoutParams(mobileDp(36), mobileDp(36), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, mobileDp(4), mobileDp(4)) })
                 val transport = inlinePreviewTransport(this@FreeTvActivity, pp, { stepPreview(-1) }, { stepPreview(1) })
                 addView(transport, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
                 addView(previewHdHint(this@FreeTvActivity, pp), FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(mobileDp(4), mobileDp(30), 0, 0) })
-                previewAutoHide(this, pp, mute, watchBtn, transport, caption, more, live)
+                previewAutoHide(this, pp, mute, watchBtn, transport, caption, more, live, keypad)
             }
         }
         if (mobile) bindPreviewExpansion(artBox, pp) { fraction ->
@@ -196,6 +199,7 @@ open class FreeTvActivity : Activity() {
         if (req == REQ_PLAY && data?.hasExtra("id") == true) {
             val pos = channels.indexOfFirst { it.id == data.getLongExtra("id", 0) }
             if (pos >= 0) { preview(channels[pos]); chList.smoothScrollAndFocus(pos) }
+            else Catalog.numberedChannels().firstOrNull { it.id == data.getLongExtra("id", 0L) }?.let { selectNumberedChannel(it) }
         }
     }
 
@@ -205,10 +209,10 @@ open class FreeTvActivity : Activity() {
         val hdChannels = (Catalog.playableChannels() + all).filter { it.hd }.distinctBy { it.id }
         val counts = all.groupingBy { catOf(it) }.eachCount()
         val names = catOrder(counts).let { l -> orderKey?.let { Order.arrange(l, it) { n -> n } } ?: l }
-        val newCats = listOf(Cat(null, all.size)) + (if (!hdOnly) listOf(Cat(HD_CATEGORY, hdChannels.size)) else emptyList()) + names.map { Cat(it, counts.getValue(it)) }
+        val newCats = listOf(Cat(null, if (universalMode) Catalog.numberedChannels().size else all.size)) + (if (!hdOnly) listOf(Cat(HD_CATEGORY, hdChannels.size)) else emptyList()) + names.map { Cat(it, counts.getValue(it)) }
         if (newCats != cats) { cats = newCats; catList.adapter?.notifyDataSetChanged() }
         if (cats.none { it.name == cat }) cat = null
-        val newList = when { cat == null -> all; !hdOnly && cat == HD_CATEGORY -> hdChannels; else -> all.filter { catOf(it) == cat } }
+        val newList = when { universalMode -> Catalog.numberedChannels(); cat == null -> all; !hdOnly && cat == HD_CATEGORY -> hdChannels; else -> all.filter { catOf(it) == cat } }
         val firstFill = channels.isEmpty() && newList.isNotEmpty()
         if (newList != channels) { channels = newList; chList.adapter?.notifyDataSetChanged() }
         empty.text = when {
@@ -231,6 +235,14 @@ open class FreeTvActivity : Activity() {
         catList.adapter?.apply { notifyItemMoved(from, to); notifyItemChanged(from); notifyItemChanged(to) }
         orderKey?.let { k -> Order.save(k, cats.drop(1).mapNotNull { it.name }) }
         catList.post { catList.findViewHolderForAdapterPosition(to)?.itemView?.requestFocus() }
+    }
+
+    private fun selectNumberedChannel(ch: Channel) {
+        if (channels.none { it.id == ch.id }) {
+            universalMode = true; cat = null; refresh()
+        }
+        val position = channels.indexOfFirst { it.id == ch.id }
+        if (position >= 0) { preview(ch, immediate = true); chList.smoothScrollToPosition(position) }
     }
 
     private fun stepPreview(delta: Int) {
@@ -265,8 +277,8 @@ open class FreeTvActivity : Activity() {
     }
 
     private fun select(c: String?) {
-        if (cat == c) return
-        cat = c; refresh()
+        if (cat == c && !universalMode) return
+        universalMode = false; cat = c; refresh()
         chList.scrollToPosition(0)
         for (i in 0 until catList.childCount) { // repaint in place: rebinding would drop focus
             val v = catList.getChildAt(i) as LinearLayout

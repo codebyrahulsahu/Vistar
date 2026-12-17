@@ -135,7 +135,7 @@ class PlayerActivity : Activity() {
         resetMobileAutoHide()
     }
     private fun renderNumberInput() {
-        val match = numberInput.toIntOrNull()?.minus(1)?.let { numberedChannels.getOrNull(it) }
+        val match = universalChannelIndex(numberInput, numberedChannels.size)?.let { numberedChannels.getOrNull(it) }
         numberHud.text = if (match != null) "$numberInput · ${Catalog.label(match)} · ${if (match.id < 0) "TV" else "Jio TV"}${if (match.hd) " HD" else ""}" else numberInput
         numberHud.visibility = View.VISIBLE
     }
@@ -144,7 +144,7 @@ class PlayerActivity : Activity() {
         if (numberInput.isEmpty() || isFinishing || isDestroyed ||
             (Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode)) return
         val entered = numberInput
-        val channel = entered.toIntOrNull()?.minus(1)?.let { numberedChannels.getOrNull(it) }
+        val channel = universalChannelIndex(entered, numberedChannels.size)?.let { numberedChannels.getOrNull(it) }
         numberInput = ""
         if (channel == null) numberHud.text = "$entered · Channel not found"
         else {
@@ -171,12 +171,20 @@ class PlayerActivity : Activity() {
     private fun createNumberPad(): View = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; visibility = View.GONE
         setPadding(dp(3), dp(3), dp(3), dp(3)); background = rr(0xE016191F.toInt(), dp(10), 0x33FFFFFF, dp(1))
-        listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("⌫", "0", "OK")).forEach { entries ->
+        listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("⌫", "0", "OK"), listOf("Clear", "Close")).forEach { entries ->
             addView(LinearLayout(context).apply {
                 entries.forEach { label ->
                     addView(mobileText(label, 12, Color.WHITE, true).apply {
-                        gravity = Gravity.CENTER; contentDescription = when (label) { "⌫" -> "Delete digit"; "OK" -> "Tune channel"; else -> "Digit $label" }
-                        setOnClickListener { when (label) { "⌫" -> eraseChannelDigit(); "OK" -> tuneEnteredNumber(); else -> appendChannelDigit(label.toInt()) } }
+                        gravity = Gravity.CENTER; contentDescription = when (label) { "⌫" -> "Delete digit"; "OK" -> "Tune channel"; "Clear" -> "Clear digits"; "Close" -> "Close keypad"; else -> "Digit $label" }
+                        setOnClickListener {
+                            when (label) {
+                                "⌫" -> eraseChannelDigit()
+                                "OK" -> tuneEnteredNumber()
+                                "Clear" -> { numberInput = ""; ui.removeCallbacks(finishNumberEntry); ui.removeCallbacks(hideNumberHud); numberHud.visibility = View.GONE; resetMobileAutoHide() }
+                                "Close" -> { clearNumberEntry(); resetMobileAutoHide() }
+                                else -> appendChannelDigit(label.toInt())
+                            }
+                        }
                     }, LinearLayout.LayoutParams(0, dp(38), 1f))
                 }
             }, LinearLayout.LayoutParams(-1, dp(38)))
