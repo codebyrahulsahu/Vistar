@@ -56,9 +56,12 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
             }
             p.addListener(previewListener!!)
         }
-        current = ch; live = g; SharedPlayback.publishPreview(ch, r); view.setAspectRatio(16f / 9f)
+        current = ch; live = g; view.setAspectRatio(16f / 9f)
         try {
-            p.setMediaSource(Streams.source(ch, r.play, r.cur?.srno ?: 0, forceL3 = true)); p.prepare(); p.playWhenReady = true
+            p.setMediaSource(Streams.source(ch, r.play, r.cur?.srno ?: 0, forceL3 = true))
+            p.prepare()
+            p.playWhenReady = true
+            SharedPlayback.publishPreview(ch, r)
         } catch (_: Exception) { if (releaseOnError) release() else stop() }
     }
 
