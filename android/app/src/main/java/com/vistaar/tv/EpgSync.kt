@@ -57,6 +57,12 @@ internal object EpgSync {
             PeriodicWorkRequestBuilder<EpgSyncWorker>(12, TimeUnit.HOURS).setConstraints(constraints).setInitialDelay(12, TimeUnit.HOURS).build())
         enqueueInitial(context)
     }
+    /** User-requested refresh uses the same transactional XMLTV pipeline as scheduled sync. */
+    fun download(context: Context): UUID {
+        val request = OneTimeWorkRequestBuilder<EpgSyncWorker>().setConstraints(constraints).build()
+        WorkManager.getInstance(context).enqueueUniqueWork("xmltv-user-download", ExistingWorkPolicy.REPLACE, request)
+        return request.id
+    }
     fun enqueueInitial(context: Context, replace: Boolean = false) {
         Log.d("EPG_DEBUG", "Enqueue XMLTV initial work replace=$replace")
         WorkManager.getInstance(context).enqueueUniqueWork("xmltv-initial", if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,

@@ -22,3 +22,19 @@ class ScheduleSearchTest {
         assertEquals(listOf(jio), mergeScheduleHits("football", listOf(local), listOf(jio)))
     }
 }
+
+class ShowTitleMatchingTest {
+    @Test fun normalizesPunctuationSpacingAndCase() {
+        org.junit.Assert.assertNotNull(showTitleScore("  TAARAK   MEHTA ", "Taarak-Mehta Ka Ooltah Chashmah"))
+        org.junit.Assert.assertNull(showTitleScore("taarak mehta", "Chidiya Ghar"))
+    }
+    @Test fun knownHindiAndRomanTitleVariantsMatchWithoutUnrelatedShows() {
+        org.junit.Assert.assertNotNull(showTitleScore("तारक मेहता", "Taarak Mehta Ka Ooltah Chashmah"))
+        org.junit.Assert.assertNotNull(showTitleScore("Chidiya Ghar", "चिड़ियाघर"))
+        org.junit.Assert.assertNull(showTitleScore("चिड़ियाघर", "Taarak Mehta"))
+    }
+    @Test fun doesNotMatchChannelNamesOrPartialWordOnly() {
+        org.junit.Assert.assertNull(showTitleScore("taarak mehta", "Taarak's News"))
+        org.junit.Assert.assertNotNull(showTitleScore("chidiya", "Chidiya Ghar"))
+    }
+}

@@ -246,7 +246,7 @@ class PlayerActivity : Activity() {
     }
     private var immersive = false
     private var landscapeFullscreen = false
-    private val portraitPlayer get() = phone && portraitMode
+    private val portraitPlayer get() = phone && portraitMode && !intent.getBooleanExtra("inline_origin", false)
     private lateinit var phoneRoot: LinearLayout
     private lateinit var videoStage: FrameLayout
     private lateinit var bufferingOverlay: SignalBufferingOverlay
@@ -372,6 +372,7 @@ class PlayerActivity : Activity() {
         index = channels.indexOfFirst { it.id == want }
         if (index < 0) return finish()
         activeChannelNumbers = channels.map { Catalog.numberOf(it.id) }
+        if (!phone && intent.getBooleanExtra("inline_origin", false)) requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         if (phone) {
             landscapeFullscreen = b?.getBoolean("landscapeFullscreen") ?: intent.getBooleanExtra("fullscreen", false)
             browseExpanded = b?.getBoolean("browseExpanded", true) ?: true
@@ -977,6 +978,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun togglePhoneFullscreen() {
+        if (intent.getBooleanExtra("inline_origin", false) && !portraitPlayer) { finish(); return }
         if (portraitPlayer) browseSnapshots?.pause()
         landscapeFullscreen = portraitPlayer
         requestedOrientation = if (landscapeFullscreen) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
@@ -984,6 +986,7 @@ class PlayerActivity : Activity() {
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        if (intent.getBooleanExtra("inline_origin", false) && newConfig.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT) { finish(); return }
         qualityPopup?.dismiss()
         if (phone && (Build.VERSION.SDK_INT < 26 || !isInPictureInPictureMode)) updatePhoneLayout()
     }
@@ -1897,6 +1900,7 @@ class PlayerActivity : Activity() {
         when {
             numberPadExpanded -> { setNumberPadVisible(false); resetMobileAutoHide() }
             controlsLocked -> { controlsLocked = false; showMobileControls(true) }
+            intent.getBooleanExtra("inline_origin", false) -> finish()
             phone && !portraitPlayer -> togglePhoneFullscreen()
             panelOpen -> closePanel()
             errorShown -> finish()

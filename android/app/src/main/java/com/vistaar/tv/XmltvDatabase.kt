@@ -26,6 +26,9 @@ abstract class XmltvDao {
     @Query("SELECT * FROM xmltv_programmes WHERE channelId = :channelId ORDER BY startTimeMs")
     abstract fun observe(channelId: Long): Flow<List<XmltvEntry>>
 
+    @Query("SELECT * FROM xmltv_programmes ORDER BY startTimeMs, channelId")
+    abstract fun observeAll(): Flow<List<XmltvEntry>>
+
     /** Global programme search stays in Room and never starts a network request. */
     @Query("SELECT * FROM xmltv_programmes WHERE instr(lower(title), lower(:query)) > 0 ORDER BY startTimeMs, channelId")
     abstract fun searchTitles(query: String): Flow<List<XmltvEntry>>

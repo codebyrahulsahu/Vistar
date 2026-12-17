@@ -1,6 +1,7 @@
 package com.vistaar.tv
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -17,6 +18,10 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.lifecycle.Observer
+import androidx.lifecycle.LiveData
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 
@@ -28,6 +33,9 @@ class SearchActivity : Activity(), RemoteText {
     private lateinit var adapter: Results
     private var query = ""
     private var openKeyboard = true
+    private var downloadInfo: LiveData<WorkInfo?>? = null
+    private var downloadObserver: Observer<WorkInfo?>? = null
+    private var lastDownloadState: WorkInfo.State? = null
     private fun dp(n: Int) = (n * resources.displayMetrics.density + .5f).toInt()
     private fun label(value: String, size: Int, color: Int = N.TEXT) = TextView(this).apply {
         text = value; textSize = size.toFloat(); setTextColor(color)
@@ -92,11 +100,11 @@ class SearchActivity : Activity(), RemoteText {
             addView(label("Schedule", 13, N.TEXT).apply {
                 gravity = Gravity.CENTER; setPadding(dp(10), 0, dp(10), 0); background = rr(N.SURFACE2, dp(10))
                 setOnClickListener {
-                    val channels = (Catalog.all + Catalog.freeChannels()).distinctBy { it.id }
-                    val selected = channels.firstOrNull { it.id == SelectedChannel.id }
-                        ?: Catalog.recents().firstOrNull() ?: Catalog.playableChannels().firstOrNull() ?: Catalog.freeChannels().firstOrNull()
-                    if (selected == null) Toast.makeText(this@SearchActivity, "No channel available", Toast.LENGTH_SHORT).show()
-                    else { hideKeyboard(); startActivity(scheduleIntent(this@SearchActivity, selected, channels.map { it.id }).putExtra("from_search", true)) }
+                    hideKeyboard()
+                    AlertDialog.Builder(this@SearchActivity).setTitle("Schedule")
+                        .setItems(arrayOf("Download Schedule", "View Schedule")) { _, which ->
+                            if (which == 0) downloadSchedule() else openSchedule()
+                        }.show()
                 }
             }, LinearLayout.LayoutParams(-2, dp(40)))
             setOnClickListener { showKeyboard() }
@@ -135,6 +143,40 @@ class SearchActivity : Activity(), RemoteText {
     override fun onPause() { super.onPause(); Catalog.onChange = null; if (::input.isInitialized) hideKeyboard() }
     override fun onSaveInstanceState(out: Bundle) { out.putString("query", query); super.onSaveInstanceState(out) }
     override fun onRemoteText(s: String) { if (::input.isInitialized) setQuery(s.take(40)) }
+
+    private fun openSchedule() {
+        val channels = (Catalog.all + Catalog.freeChannels()).distinctBy { it.id }
+        val selected = channels.firstOrNull { it.id == SelectedChannel.id }
+            ?: Catalog.recents().firstOrNull() ?: Catalog.playableChannels().firstOrNull() ?: Catalog.freeChannels().firstOrNull()
+        if (selected == null) Toast.makeText(this, "No channel available", Toast.LENGTH_SHORT).show()
+        else startActivity(scheduleIntent(this, selected, channels.map { it.id }).putExtra("from_search", true))
+    }
+
+    private fun downloadSchedule() {
+        downloadObserver?.let { observer -> downloadInfo?.removeObserver(observer) }
+        lastDownloadState = null
+        val info = WorkManager.getInstance(this).getWorkInfoByIdLiveData(EpgSync.download(applicationContext))
+        val observer = Observer<WorkInfo?> { work ->
+            if (work != null && work.state != lastDownloadState) {
+                lastDownloadState = work.state
+                val message = when (work.state) {
+                    WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED -> "Schedule download queued; waiting for network if needed"
+                    WorkInfo.State.RUNNING -> "Downloading schedule…"
+                    WorkInfo.State.SUCCEEDED -> "Schedule downloaded"
+                    WorkInfo.State.FAILED -> "Schedule download failed"
+                    WorkInfo.State.CANCELLED -> "Schedule download cancelled"
+                }
+                Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+            }
+        }
+        downloadInfo = info; downloadObserver = observer; info.observeForever(observer)
+    }
+
+    override fun onDestroy() {
+        downloadObserver?.let { downloadInfo?.removeObserver(it) }
+        downloadObserver = null; downloadInfo = null
+        super.onDestroy()
+    }
 
     private fun showKeyboard() {
         input.requestFocus()
