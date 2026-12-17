@@ -2,21 +2,49 @@ package com.vistaar.tv
 
 import android.app.Activity
 import android.app.AlertDialog
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.os.SystemClock
 import android.media.projection.MediaProjectionManager
 import android.widget.Toast
 import android.app.PictureInPictureParams
+import android.app.PendingIntent
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
+import android.graphics.drawable.Icon
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Rational
-import android.widget.HorizontalScrollView
+import android.animation.ValueAnimator
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Bitmap
+import android.graphics.Rect
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.TransitionDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.GestureDetector
 import android.view.SurfaceView
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -66,6 +94,118 @@ class PlayerActivity : Activity() {
     private lateinit var unlockControl: View
     private var controlsLocked = false
     private var touchVisible = true
+    private lateinit var numberHud: TextView
+    private var numberPad: View? = null
+    private var numberPadToggle: View? = null
+    private var numberInput = ""
+    private var activeChannelNumbers: List<Int> = emptyList()
+    private val finishNumberEntry = Runnable { tuneEnteredNumber() }
+    private val hideNumberHud = Runnable { if (::numberHud.isInitialized) numberHud.visibility = View.GONE }
+
+    private fun clearNumberEntry() {
+        ui.removeCallbacks(finishNumberEntry); ui.removeCallbacks(hideNumberHud); numberInput = ""
+        if (::numberHud.isInitialized) numberHud.visibility = View.GONE
+        numberPad?.visibility = View.GONE
+    }
+    private fun appendChannelDigit(digit: Int) {
+        if (digit !in 0..9 || !::numberHud.isInitialized || controlsLocked || isFinishing ||
+            (Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode)) return
+        if (numberInput.length >= 9) return
+        ui.removeCallbacks(hideNumberHud); ui.removeCallbacks(finishNumberEntry)
+        numberInput += digit.toString()
+        renderNumberInput()
+        ui.postDelayed(finishNumberEntry, 1_250)
+        resetMobileAutoHide()
+    }
+    private fun eraseChannelDigit() {
+        if (numberInput.isEmpty()) return
+        ui.removeCallbacks(finishNumberEntry); ui.removeCallbacks(hideNumberHud)
+        numberInput = numberInput.dropLast(1)
+        if (numberInput.isEmpty()) numberHud.visibility = View.GONE
+        else { renderNumberInput(); ui.postDelayed(finishNumberEntry, 1_250) }
+        resetMobileAutoHide()
+    }
+    private fun renderNumberInput() {
+        val match = matchChannelNumber(activeChannelNumbers, numberInput)
+        numberHud.text = if (match != null) "$numberInput · ${Catalog.label(channels[match])}" else numberInput
+        numberHud.visibility = View.VISIBLE
+    }
+    private fun tuneEnteredNumber() {
+        ui.removeCallbacks(finishNumberEntry)
+        if (numberInput.isEmpty() || isFinishing || isDestroyed ||
+            (Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode)) return
+        val entered = numberInput
+        val target = matchChannelNumber(activeChannelNumbers, entered)
+        numberInput = ""
+        if (target == null) numberHud.text = "$entered · Channel not found"
+        else {
+            numberHud.text = "$entered · ${Catalog.label(channels[target])}"
+            if (target != index || replay != null) switchToChannel(target)
+        }
+        numberHud.visibility = View.VISIBLE
+        ui.removeCallbacks(hideNumberHud); ui.postDelayed(hideNumberHud, 1_600)
+        resetMobileAutoHide()
+    }
+    private fun makeNumberHud() = mobileText("", 14, Color.WHITE, true).apply {
+        gravity = Gravity.CENTER; visibility = View.GONE; maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+        setPadding(dp(10), dp(6), dp(10), dp(6)); background = rr(0xD916191F.toInt(), dp(10), 0x33FFFFFF, dp(1))
+        contentDescription = "Channel number"
+        numberHud = this
+    }
+    private fun createNumberPad(): View = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL; visibility = View.GONE
+        setPadding(dp(3), dp(3), dp(3), dp(3)); background = rr(0xE016191F.toInt(), dp(10), 0x33FFFFFF, dp(1))
+        listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("⌫", "0", "OK")).forEach { entries ->
+            addView(LinearLayout(context).apply {
+                entries.forEach { label ->
+                    addView(mobileText(label, 12, Color.WHITE, true).apply {
+                        gravity = Gravity.CENTER; contentDescription = when (label) { "⌫" -> "Delete digit"; "OK" -> "Tune channel"; else -> "Digit $label" }
+                        setOnClickListener { when (label) { "⌫" -> eraseChannelDigit(); "OK" -> tuneEnteredNumber(); else -> appendChannelDigit(label.toInt()) } }
+                    }, LinearLayout.LayoutParams(0, dp(38), 1f))
+                }
+            }, LinearLayout.LayoutParams(-1, dp(38)))
+        }
+    }
+
+    private fun setNumberPadVisible(show: Boolean) {
+        val pad = numberPad ?: return
+        pad.animate().cancel()
+        if (show) {
+            pad.visibility = View.VISIBLE; pad.alpha = 0f; pad.scaleX = .9f; pad.scaleY = .9f; pad.translationY = dp(10).toFloat()
+            pad.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(180).start()
+        } else {
+            pad.animate().alpha(0f).scaleX(.9f).scaleY(.9f).translationY(dp(10).toFloat()).setDuration(150)
+                .withEndAction { pad.visibility = View.GONE }.start()
+        }
+    }
+
+    private var interactingWithControls = false
+    private val autoHideMobile = Runnable {
+        if (canAutoHideMobile()) showMobileControls(false)
+    }
+    private fun canAutoHideMobile(): Boolean = phone && ::touchControls.isInitialized && touchVisible &&
+        !controlsLocked && !interactingWithControls && playerScreenStarted && window.decorView.hasWindowFocus() &&
+        ::player.isInitialized && player.playWhenReady && player.playbackState == Player.STATE_READY &&
+        !resolvingLive && !panelOpen && (qualityPopup?.isShowing != true) &&
+        (!::errorCard.isInitialized || !errorShown) &&
+        (Build.VERSION.SDK_INT < 26 || !isInPictureInPictureMode)
+    private fun resetMobileAutoHide() {
+        ui.removeCallbacks(autoHideMobile)
+        if (canAutoHideMobile()) ui.postDelayed(autoHideMobile, 4_000)
+    }
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (phone) {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) { interactingWithControls = true; ui.removeCallbacks(autoHideMobile) }
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) interactingWithControls = false
+        }
+        val handled = super.dispatchTouchEvent(event)
+        if (phone && (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL)) resetMobileAutoHide()
+        return handled
+    }
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) ui.removeCallbacks(autoHideMobile) else resetMobileAutoHide()
+    }
     private lateinit var playPauseButton: TextView
     private lateinit var playPauseIcon: ImageView
     private lateinit var liveBadgeMobile: TextView
@@ -78,18 +218,81 @@ class PlayerActivity : Activity() {
     private val audioRequestCode = 805
     private val recordRequestCode = 804
     private var resumeAfterBackground = false
+    private val pipAction = "com.vistaar.mobile.PIP_TOGGLE"
+    private var pipReceiverRegistered = false
+    private var wasInPip = false
+    private var leavingForChannels = false
+    private val pipReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != pipAction || !::player.isInitialized) return
+            if (player.playWhenReady) player.pause() else player.play()
+            updatePipParams()
+        }
+    }
+    private var sleepDeadline = 0L
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private val dataSaverEnabled get() = Store.prefs.getBoolean("mobileDataSaver", false)
+    private val sleepExpiry = Runnable {
+        if (sleepDeadline != 0L && SystemClock.elapsedRealtime() >= sleepDeadline) {
+            sleepDeadline = 0L
+            ++gen // invalidate in-flight resolution and delayed reconnects
+            browseSnapshots?.pause()
+            stopVideoRecording()
+            if (::player.isInitialized) player.pause()
+            finish()
+        }
+    }
     private var immersive = false
     private var landscapeFullscreen = false
     private val portraitPlayer get() = phone && portraitMode
     private lateinit var phoneRoot: LinearLayout
     private lateinit var videoStage: FrameLayout
+    private lateinit var bufferingOverlay: SignalBufferingOverlay
+    private var playerScreenStarted = false
+    private lateinit var slowStreamPill: TextView
+    private val showSlowStream = Runnable {
+        if (shouldShowBuffering() && ::slowStreamPill.isInitialized && nextSameCategory() != null) {
+            slowStreamPill.visibility = View.VISIBLE
+            slowStreamPill.alpha = 0f
+            slowStreamPill.animate().alpha(1f).setDuration(220).start()
+        }
+    }
+    private fun nextSameCategory(): Int? {
+        if (index !in channels.indices) return null
+        val allowed = browseChannels(channels, channels[index], Free.cats, GENRES).map { it.id }.toSet()
+        return (1 until channels.size).map { (index + it) % channels.size }.firstOrNull { channels[it].id in allowed }
+    }
+    private var bufferingRequested = false
+    private var resolvingLive = false
+    private val showBuffering = Runnable {
+        if (shouldShowBuffering()) bufferingOverlay.show()
+    }
     private lateinit var landscapeControls: FrameLayout
     private lateinit var portraitControls: FrameLayout
     private lateinit var portraitDetails: android.widget.ScrollView
     private lateinit var detailTitle: TextView
     private lateinit var detailMeta: TextView
+    private lateinit var detailEpgRow: LinearLayout
+    private lateinit var detailEpgText: TextView
+    private lateinit var reminderBell: ImageView
+    private val xmltvScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var xmltvJob: Job? = null
+    private var xmltvWindow = XmltvWindow(null, null)
+    private var lastEpgUiState = ""
+    private var pendingShowReminder: Pair<Long, Program>? = null
+    private val reminderPermissionCode = 806
     private lateinit var detailDescription: TextView
-    private lateinit var audioShortcut: View
+    private lateinit var browseChannelList: LinearLayout
+    private lateinit var browseArrow: TextView
+    private var browseExpanded = true
+    private var browseAnimation: ValueAnimator? = null
+    private var previewScreenResumed = false
+    private data class BrowseCard(val channel: Channel, val thumbnail: FrameLayout, val image: ImageView, var bitmap: Bitmap? = null)
+    private val browseCards = mutableListOf<BrowseCard>()
+    private var browseMatches: List<Channel> = emptyList()
+    private var browseSnapshots: BrowseSnapshots? = null
+    private var thumbnailReadyGeneration = -1
+    private lateinit var audioShortcut: ImageView
     private var qualityPopup: android.widget.PopupWindow? = null
     private val phone get() = resources.configuration.smallestScreenWidthDp < 600
     private val canFloat get() = Build.VERSION.SDK_INT >= 26 && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
@@ -166,8 +369,10 @@ class PlayerActivity : Activity() {
                 .filter { !intent.getBooleanExtra("hd", false) || it.hd } // opened from the HD tab: zap through HD only
         index = channels.indexOfFirst { it.id == want }
         if (index < 0) return finish()
+        activeChannelNumbers = channels.map { Catalog.numberOf(it.id) }
         if (phone) {
             landscapeFullscreen = b?.getBoolean("landscapeFullscreen") == true
+            browseExpanded = b?.getBoolean("browseExpanded", true) ?: true
             requestedOrientation = if (landscapeFullscreen) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
         val replaySrno = intent.getLongExtra("replaySrno", -1)
@@ -178,6 +383,7 @@ class PlayerActivity : Activity() {
             playWhenReady = true
             addListener(object : Player.Listener {
                 override fun onPlayerError(e: PlaybackException) {
+                    thumbnailReadyGeneration = -1; browseSnapshots?.pause()
                     val http = e.cause as? HttpDataSource.InvalidResponseCodeException
                     RemoteLog.e("player error ${e.errorCodeName}: ${e.cause} uri=${http?.dataSpec?.uri?.let { it.host + it.path }}")
                     val replaying = replay
@@ -186,15 +392,28 @@ class PlayerActivity : Activity() {
                         else showError("Catch-up unavailable", "${replaying.title} can't be played back right now. Try watching live instead.")
                         return
                     }
-                    // Live token/edge expiry: re-resolve the URL a couple of times instead of dying.
-                    ready.remove(channels[index].id) // its URL may be what expired
-                    if (retries++ < 2) scheduleReconnect { tune(index) }
-                    else { Catalog.markBad(channels[index].id); showError("Playback error", "The stream stopped (${e.errorCodeName}). Check your connection and try again.") }
+                    // Keep the same buffering episode across errors and re-resolution attempts.
+                    ready.remove(channels[index].id)
+                    resolvingLive = true
+                    updateBuffering()
+                    retries = (retries + 1).coerceAtMost(10)
+                    scheduleReconnect { tune(index, retry = true) }
                 }
                 override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                     if (tracks.groups.any { group -> (0 until group.length).any { group.getTrackFormat(it).drmInitData != null } }) stopVideoRecording()
                     updateLabels(); applySavedAudio(); if (audioStatus() != "NO_AUDIO_TRACK") noAudio.visibility = View.GONE }
-                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { updateTouchControls() }
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                    if (!playWhenReady && replay == null && resolvingLive) {
+                        cancelReconnect(); ++gen; resolvingLive = false; resumeRetryNeeded = true
+                    } else if (playWhenReady && replay == null && ::player.isInitialized && (resumeRetryNeeded || player.playerError != null)) {
+                        resumeRetryNeeded = false; resolvingLive = true; retries = 0
+                        updateBuffering(); scheduleReconnect { tune(index, retry = true) }
+                    }
+                    updateTouchControls(); updateBuffering(); syncBrowseSnapshots(); updatePipParams(); resetMobileAutoHide()
+                }
+                override fun onRenderedFirstFrame() {
+                    if (resolvedGeneration == gen && replay == null) { thumbnailReadyGeneration = gen; syncBrowseSnapshots() }
+                }
                 override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
                     if (pendingResume == C.TIME_UNSET || resolvedGeneration != gen || timeline.isEmpty || !this@PlayerActivity.player.isCurrentMediaItemLive) return
                     val w = timeline.getWindow(this@PlayerActivity.player.currentMediaItemIndex, androidx.media3.common.Timeline.Window())
@@ -202,7 +421,8 @@ class PlayerActivity : Activity() {
                     if (w.windowStartTimeMs > 0 && w.durationMs > 0) pendingResume = C.TIME_UNSET
                 }
                 override fun onPlaybackStateChanged(s: Int) {
-                    updateTouchControls()
+                    if (s == Player.STATE_READY && !resolvingLive) { cancelReconnect(); retries = 0 }
+                    updateTouchControls(); updateBuffering(); updatePipParams(); resetMobileAutoHide()
                     if (s == Player.STATE_READY) { Catalog.clearBad(channels[index].id); ui.removeCallbacks(audioCheck); ui.postDelayed(audioCheck, 3_000) }
                     if (s == Player.STATE_READY && tuneAt != 0L) { RemoteLog.d("first frame ready ${System.currentTimeMillis() - tuneAt} ms after tune"); tuneAt = 0L }
                 }
@@ -212,8 +432,15 @@ class PlayerActivity : Activity() {
             override fun onAudioCodecError(t: AnalyticsListener.EventTime, e: Exception) { RemoteLog.w("audio codec error on ${channels[index].name}: $e") }
             override fun onAudioSinkError(t: AnalyticsListener.EventTime, e: Exception) { RemoteLog.w("audio sink error on ${channels[index].name}: $e") }
         })
+        if (Build.VERSION.SDK_INT >= 26 && canFloat) {
+            val filter = IntentFilter(pipAction)
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(pipReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            else @Suppress("DEPRECATION") registerReceiver(pipReceiver, filter)
+            pipReceiverRegistered = true
+        }
+        if (phone) registerDataSaverNetwork()
         audit = intent.getBooleanExtra("audit", false)
-        pv = PlayerView(this).apply { useController = false; player = this@PlayerActivity.player }
+        pv = PlayerView(this).apply { useController = false; setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER); player = this@PlayerActivity.player }
         buildOverlay(); buildPanel(); buildError()
         if (phone) {
             buildTouchControls()
@@ -235,6 +462,7 @@ class PlayerActivity : Activity() {
             })
             if (!phone) addView(noAudio, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, px(54), px(96), 0) })
             addView(errorCard, FrameLayout.LayoutParams(-1, -1))
+            if (!phone) addView(makeNumberHud(), FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(16), dp(16), 0, 0) })
         })
         if (phone) updatePhoneLayout()
         if (replaySrno >= 0) tuneReplay(Program(replaySrno, intent.getStringExtra("replayTitle") ?: "",
@@ -243,10 +471,101 @@ class PlayerActivity : Activity() {
         else tune(index)
     }
 
+    private fun shouldShowBuffering(): Boolean = phone && ::bufferingOverlay.isInitialized &&
+        ::player.isInitialized && playerScreenStarted && !isFinishing &&
+        !(Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode) &&
+        replay == null && player.playWhenReady && (resolvingLive || player.playbackState == Player.STATE_BUFFERING) &&
+        (resolvingLive || player.playerError == null) && (!::errorCard.isInitialized || !errorShown)
+
+    private fun updateBuffering() {
+        if (shouldShowBuffering()) {
+            if (!bufferingRequested) {
+                // A new buffering episode supersedes any KO still finishing.
+                bufferingOverlay.hide(true)
+                bufferingRequested = true
+                ui.postDelayed(showBuffering, 1200)
+                ui.postDelayed(showSlowStream, 11_000)
+            }
+        } else {
+            val resumed = ::player.isInitialized && playerScreenStarted && !isFinishing &&
+                replay == null && !resolvingLive && player.playWhenReady && player.playbackState == Player.STATE_READY &&
+                player.playerError == null && (!::errorCard.isInitialized || !errorShown) &&
+                !(Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode)
+            hideBuffering(!resumed)
+        }
+    }
+
+    private fun hideBuffering(immediate: Boolean) {
+        bufferingRequested = false
+        ui.removeCallbacks(showBuffering)
+        ui.removeCallbacks(showSlowStream)
+        if (::slowStreamPill.isInitialized) { slowStreamPill.animate().cancel(); slowStreamPill.visibility = View.GONE }
+        if (::bufferingOverlay.isInitialized) bufferingOverlay.hide(immediate)
+    }
+
+    private fun onMeteredCellular(): Boolean {
+        val manager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = manager.activeNetwork ?: return false
+        val caps = manager.getNetworkCapabilities(network) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) && manager.isActiveNetworkMetered
+    }
+
+    private fun applyDataSaver() {
+        if (!::player.isInitialized) return
+        val capped = dataSaverEnabled && onMeteredCellular()
+        val builder = player.trackSelectionParameters.buildUpon()
+        if (capped) {
+            builder.clearOverridesOfType(C.TRACK_TYPE_VIDEO).setMaxVideoSize(854, 480).setMaxVideoBitrate(1_200_000)
+        } else builder.setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE).setMaxVideoBitrate(Int.MAX_VALUE)
+        player.trackSelectionParameters = builder.build()
+    }
+
+    private fun registerDataSaverNetwork() {
+        val manager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { runOnUiThread { if (!isFinishing && !isDestroyed) applyDataSaver() } }
+            override fun onLost(network: Network) { runOnUiThread { if (!isFinishing && !isDestroyed) applyDataSaver() } }
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) { runOnUiThread { if (!isFinishing && !isDestroyed) applyDataSaver() } }
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= 24) manager.registerDefaultNetworkCallback(callback)
+            else manager.registerNetworkCallback(NetworkRequest.Builder().build(), callback)
+            networkCallback = callback
+        } catch (_: RuntimeException) { }
+        applyDataSaver()
+    }
+
+    private fun setSleepTimer(minutes: Int) {
+        ui.removeCallbacks(sleepExpiry)
+        sleepDeadline = if (minutes == 0) 0L else SystemClock.elapsedRealtime() + minutes * 60_000L
+        if (sleepDeadline != 0L) ui.postDelayed(sleepExpiry, minutes * 60_000L)
+    }
+
+    private fun sleepTimerLabel(): String {
+        if (sleepDeadline == 0L) return "Off"
+        val remaining = ((sleepDeadline - SystemClock.elapsedRealtime()).coerceAtLeast(0) + 59_999) / 60_000
+        return "$remaining min"
+    }
+
+    private fun chooseSleepTimer() {
+        val options = arrayOf("Off", "15 min", "30 min", "60 min")
+        AlertDialog.Builder(this).setTitle("Sleep Timer").setItems(options) { _, which ->
+            setSleepTimer(intArrayOf(0, 15, 30, 60)[which])
+        }.show()
+    }
+
+    private var resumeRetryNeeded = false
+    private var reconnectTask: Runnable? = null
+    private fun cancelReconnect() { reconnectTask?.let { ui.removeCallbacks(it) }; reconnectTask = null }
     private fun scheduleReconnect(restart: () -> Unit) {
-        setMeta("Reconnecting…"); reveal(true)
+        cancelReconnect()
         val generation = gen
-        ui.postDelayed({ if (generation == gen && !isFinishing && !isDestroyed) restart() }, 1000L * retries)
+        val task = Runnable {
+            reconnectTask = null
+            if (generation == gen && !isFinishing && !isDestroyed && ::player.isInitialized && player.playWhenReady) restart()
+        }
+        reconnectTask = task
+        ui.postDelayed(task, 1000L * retries.coerceIn(1, 10))
     }
 
     private fun touchLabel(text: String, size: Float = 13f) = TextView(this).apply {
@@ -289,22 +608,29 @@ class PlayerActivity : Activity() {
                     addView(liveBadgeMobile)
                 })
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8); marginEnd = dp(6) })
-            audioShortcut = headerIcon(R.drawable.ic_audio, "Audio") { toggleMute() }
-            addView(audioShortcut, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(4) })
             addView(touchLabel("⋮", 24f).apply {
                 contentDescription = "Quality"; background = glass(16); isFocusable = true
                 setOnClickListener { showQualityPopup(it) }
             }, LinearLayout.LayoutParams(dp(42), dp(42)))
         }
+        audioShortcut = headerIcon(R.drawable.ic_audio, "Mute") { toggleMute() }
+        numberPadToggle = headerIcon(R.drawable.ic_player_keypad, "Toggle channel keypad") {
+            setNumberPadVisible(numberPad?.visibility != View.VISIBLE)
+            resetMobileAutoHide()
+        }
         playPauseButton.visibility = View.GONE
         centerControls = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            val buttons = listOf(touchButton("−10s", R.drawable.ic_rewind) { seekBy(-10_000) }, playPause, touchButton("+10s", R.drawable.ic_forward) { seekBy(10_000) })
-            buttons.forEachIndexed { i, v ->
-                val diameter = if (i == 1) 72 else 58
-                v.background = glass(diameter / 2)
-                addView(v, LinearLayout.LayoutParams(dp(diameter), dp(diameter)).apply { if (i > 0) marginStart = dp(12) })
+            fun channelButton(icon: Int, desc: String, direction: Int) = ImageView(context).apply {
+                setImageResource(icon); setColorFilter(Color.WHITE); setPadding(dp(7), dp(7), dp(7), dp(7))
+                background = glass(16); contentDescription = desc; isFocusable = true
+                isEnabled = channels.size > 1; alpha = if (isEnabled) 1f else .4f
+                setOnClickListener { switchAdjacentChannel(direction) }
             }
+            playPause.background = glass(36)
+            addView(channelButton(R.drawable.ic_channel_previous, "Previous channel", -1), LinearLayout.LayoutParams(dp(32), dp(32)))
+            addView(playPause, LinearLayout.LayoutParams(dp(72), dp(72)).apply { marginStart = dp(24) })
+            addView(channelButton(R.drawable.ic_channel_next, "Next channel", 1), LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginStart = dp(24) })
         }
         val lock = touchButton("Lock", R.drawable.ic_lock) { controlsLocked = true; showMobileControls(false) }
         unlockControl = mobileText("Unlock", 14, bold = true).apply {
@@ -331,7 +657,6 @@ class PlayerActivity : Activity() {
             liveBadgeMobile.background = if (portrait) rr(N.LIVE, dp(9)) else null
             liveBadgeMobile.textSize = if (portrait) 10f else 14f
             liveBadgeMobile.setPadding(dp(6), if (portrait) dp(3) else 0, dp(if (portrait) 6 else 10), if (portrait) dp(3) else 0)
-            audioShortcut.visibility = if (portrait) View.GONE else View.VISIBLE
             touchControls.background = if (portrait) null else glass(22)
             touchControls.removeAllViews()
             fun addAction(card: LinearLayout, width: Int, iconOnly: Boolean = false, gap: Int = 4) {
@@ -342,6 +667,8 @@ class PlayerActivity : Activity() {
             if (!portrait) addAction(lock, 60)
             addAction(goLive, 60)
             recordCard?.let { addAction(it, 60) }
+            touchControls.addView(audioShortcut, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(4) })
+            touchControls.addView(numberPadToggle, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(4) })
             touchControls.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
             addAction(fullscreen, if (portrait) 44 else 72, iconOnly = portrait, gap = if (portrait) 0 else 4)
             if (!portrait) addAction(fit, 72, gap = 0)
@@ -357,6 +684,7 @@ class PlayerActivity : Activity() {
         else player.volume = unmutedVolume
         audioShortcut.contentDescription = if (player.volume == 0f) "Unmute" else "Mute"
         audioShortcut.alpha = if (player.volume == 0f) .55f else 1f
+        audioShortcut.setImageResource(if (player.volume == 0f) R.drawable.ic_preview_muted else R.drawable.ic_audio)
     }
 
     @Suppress("DEPRECATION")
@@ -364,49 +692,83 @@ class PlayerActivity : Activity() {
         videoStage = object : FrameLayout(this) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 val width = View.MeasureSpec.getSize(widthMeasureSpec)
-                super.onMeasure(widthMeasureSpec, if (portraitPlayer) View.MeasureSpec.makeMeasureSpec(width * 9 / 16, View.MeasureSpec.EXACTLY) else heightMeasureSpec)
+                val inPip = Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode
+                super.onMeasure(widthMeasureSpec, if (portraitPlayer && !inPip) View.MeasureSpec.makeMeasureSpec(width * 9 / 16, View.MeasureSpec.EXACTLY) else heightMeasureSpec)
             }
         }.apply {
             addView(pv, FrameLayout.LayoutParams(-1, -1))
+            bufferingOverlay = SignalBufferingOverlay(context)
+            addView(bufferingOverlay, FrameLayout.LayoutParams(-1, -1))
+            slowStreamPill = mobileText("Slow stream — Next try karein →", 12, Color.WHITE, true).apply {
+                gravity = Gravity.CENTER; visibility = View.GONE
+                setPadding(dp(12), dp(7), dp(12), dp(7))
+                background = rr(0xD91B1F27.toInt(), dp(18), 0x33FFFFFF, dp(1))
+                setOnClickListener {
+                    val next = nextSameCategory()
+                    if (next != null) { ++gen; hideBuffering(true); retries = 0; tune(next) }
+                }
+            }
+            addView(slowStreamPill, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(12) })
             addView(swipeIndicator, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
             addView(mobileHeader, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { setMargins(dp(8), dp(8), dp(8), 0) })
             addView(centerControls, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
             landscapeControls = FrameLayout(context)
             addView(landscapeControls, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(dp(8), 0, dp(8), dp(8)) })
             addView(unlockControl, FrameLayout.LayoutParams(dp(82), dp(46), Gravity.BOTTOM or Gravity.START).apply { setMargins(dp(12), 0, 0, dp(12)) })
+            addView(makeNumberHud(), FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(8), dp(54), 0, 0) })
+            numberPad = createNumberPad()
+            addView(numberPad, FrameLayout.LayoutParams(dp(132), -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(8), dp(60)) })
         }
         portraitControls = FrameLayout(this)
         detailTitle = mobileText("", 23, bold = true)
         detailMeta = mobileText("", 14, N.TEXT2)
+        detailEpgText = mobileText("", 12, N.TEXT2).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+        reminderBell = ImageView(this).apply {
+            setImageResource(R.drawable.ic_reminder); setColorFilter(N.TEXT2); setPadding(dp(8), dp(8), dp(8), dp(8))
+            contentDescription = "Set show reminder"; isFocusable = true
+            setOnClickListener { toggleShowReminder() }
+        }
+        detailEpgRow = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL; visibility = View.GONE
+            addView(detailEpgText, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(reminderBell, LinearLayout.LayoutParams(dp(36), dp(36)))
+        }
         detailDescription = mobileText("", 15, N.TEXT2)
         portraitDetails = android.widget.ScrollView(this).apply {
-            val others = channels.filter { it.id != channels[index].id }
-            val current = channels[index]
-            val related = others.filter { it.name.startsWith("DD ", true) && current.name.startsWith("DD ", true) } + others.filter { it.cat == current.cat && it.id > 0 }
-            val suggestions = (related + others).distinctBy { it.id }.take(20)
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(16), dp(16), dp(20))
                 addView(LinearLayout(context).apply {
                     gravity = Gravity.CENTER_VERTICAL; addView(detailTitle, LinearLayout.LayoutParams(0, -2, 1f)); addView(mobileBadge())
                 })
                 addView(detailMeta, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) })
+                addView(detailEpgRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) })
                 addView(detailDescription, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-                addView(mobileText("Browse Channels", 19, bold = true), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(24) })
-                addView(HorizontalScrollView(context).apply {
-                    isHorizontalScrollBarEnabled = false
-                    addView(LinearLayout(context).apply {
-                        suggestions.forEach { ch ->
-                            addView(LinearLayout(context).apply {
-                                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; background = rr(N.SURFACE, dp(10)); isFocusable = true
-                                addView(LogoBox(context, 120, 20, N.SURFACE).apply { bind(ch) }, LinearLayout.LayoutParams(dp(90), dp(64)))
-                                addView(mobileText(Catalog.label(ch), 12, bold = true).apply { gravity = Gravity.CENTER; maxLines = 2 })
-                                setOnClickListener { tune(channels.indexOfFirst { it.id == ch.id }) }
-                            }, LinearLayout.LayoutParams(dp(112), dp(100)).apply { marginEnd = dp(8) })
-                        }
-                    })
-                }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9) })
+                addView(LinearLayout(context).apply {
+                    gravity = Gravity.CENTER_VERTICAL; isClickable = true; isFocusable = true
+                    addView(mobileText("Browse Channels", 19, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
+                    browseArrow = mobileText("⌃", 23, Color.WHITE).apply {
+                        gravity = Gravity.CENTER; background = rr(0xCC292C33.toInt(), dp(22))
+                        rotation = if (browseExpanded) 0f else 180f
+                        contentDescription = if (browseExpanded) "Collapse Browse Channels" else "Expand Browse Channels"
+                        setOnClickListener { toggleBrowseChannels() }
+                    }
+                    addView(browseArrow, LinearLayout.LayoutParams(dp(40), dp(40)))
+                    setOnClickListener { toggleBrowseChannels() }
+                }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(24) })
+                browseChannelList = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    visibility = if (browseExpanded) View.VISIBLE else View.GONE
+                    alpha = if (browseExpanded) 1f else 0f
+                }
+                addView(browseChannelList, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9) })
             })
         }
+        portraitDetails.setOnScrollChangeListener { _, _, _, _, _ ->
+            if (browseExpanded && browseCards.size < browseMatches.size &&
+                portraitDetails.scrollY + portraitDetails.height >= portraitDetails.getChildAt(0).height - dp(300)) appendBrowseCards()
+            updateVisibleBrowseSnapshots()
+        }
+        refreshBrowseChannels()
         return LinearLayout(this).apply {
             phoneRoot = this; orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK)
             setOnApplyWindowInsetsListener { _, insets ->
@@ -423,11 +785,157 @@ class PlayerActivity : Activity() {
         }
     }
 
+    private fun refreshBrowseChannels() {
+        if (!::browseChannelList.isInitialized) return
+        browseAnimation?.cancel(); browseAnimation = null
+        browseChannelList.layoutParams = browseChannelList.layoutParams.apply { height = ViewGroup.LayoutParams.WRAP_CONTENT }
+        browseChannelList.visibility = if (browseExpanded) View.VISIBLE else View.GONE
+        browseChannelList.alpha = if (browseExpanded) 1f else 0f
+        browseChannelList.removeAllViews(); browseCards.clear()
+        browseMatches = browseChannels(channels, channels[index], Free.cats, GENRES)
+        appendBrowseCards()
+        browseChannelList.post { updateVisibleBrowseSnapshots() }
+    }
+
+    private fun appendBrowseCards() {
+        browseMatches.drop(browseCards.size).take(12).forEach { ch ->
+            val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; isFocusable = true }
+            val image = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+            val pin = ImageView(this).apply { setImageResource(R.drawable.ic_star); setColorFilter(Color.WHITE); background = rr(0xAA16191F.toInt(), dp(9)); setPadding(dp(4), dp(4), dp(4), dp(4)); visibility = if (Catalog.isFav(ch.id)) View.VISIBLE else View.GONE }
+            val thumbnail = object : FrameLayout(this) {
+                override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                    val width = View.MeasureSpec.getSize(widthMeasureSpec)
+                    super.onMeasure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(width * 9 / 16, View.MeasureSpec.EXACTLY))
+                }
+            }.apply {
+                background = rr(0xFF17191D.toInt(), dp(14)); clipRound(dp(14))
+                addView(LogoBox(context, 120, 0, 0xFF17191D.toInt()).apply { bind(ch) },
+                    FrameLayout.LayoutParams(dp(150), dp(100), Gravity.CENTER))
+                addView(image, FrameLayout.LayoutParams(-1, -1))
+                addView(pin, FrameLayout.LayoutParams(dp(26), dp(26), Gravity.TOP or Gravity.START).apply { setMargins(dp(10), dp(10), 0, 0) })
+                addView(mobileText("● LIVE", 10, Color.WHITE, true).apply {
+                    gravity = Gravity.CENTER; setPadding(dp(8), dp(4), dp(8), dp(4)); background = rr(N.LIVE, dp(6))
+                }, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(10), dp(10)) })
+            }
+            card.addView(thumbnail, LinearLayout.LayoutParams(-1, -2))
+            val category = if (ch.id < 0) Free.catName(ch.lang) else GENRES[ch.cat].orEmpty()
+            card.addView(LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(LogoBox(context, 42, 21, N.SURFACE).apply { clipRound(dp(21)); bind(ch) }, LinearLayout.LayoutParams(dp(42), dp(42)))
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(mobileText(Catalog.label(ch), 15, Color.WHITE, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
+                    addView(mobileText("$category · V Vistaar · Live Now", 12, N.TEXT2).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END },
+                        LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+                }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(12) })
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+            card.setOnLongClickListener {
+                it.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                val pinned = Catalog.toggleFav(ch.id)
+                pin.visibility = if (pinned) View.VISIBLE else View.GONE
+                true
+            }
+            card.setOnClickListener {
+                val target = channels.indexOfFirst { it.id == ch.id }
+                if (target >= 0) { tune(target); updateTouchControls() }
+                portraitDetails.smoothScrollTo(0, 0)
+            }
+            val browseCard = BrowseCard(ch, thumbnail, image)
+            browseCards.add(browseCard)
+            browseChannelList.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(22) })
+        }
+    }
+
+    private fun toggleBrowseChannels() {
+        if (!::browseChannelList.isInitialized) return
+        browseExpanded = !browseExpanded
+        syncBrowseSnapshots()
+        browseAnimation?.cancel()
+        browseArrow.animate().rotation(if (browseExpanded) 0f else 180f).setDuration(250).start()
+        browseArrow.contentDescription = if (browseExpanded) "Collapse Browse Channels" else "Expand Browse Channels"
+        val list = browseChannelList
+        val currentHeight = if (list.visibility == View.VISIBLE) list.height else 0
+        list.measure(View.MeasureSpec.makeMeasureSpec((list.parent as View).width - dp(32), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        val targetHeight = if (browseExpanded) list.measuredHeight else 0
+        list.visibility = View.VISIBLE
+        val startAlpha = list.alpha
+        browseAnimation = ValueAnimator.ofInt(currentHeight, targetHeight).apply {
+            duration = 250
+            addUpdateListener { animator ->
+                list.layoutParams = list.layoutParams.apply { height = animator.animatedValue as Int }
+                val fraction = animator.animatedFraction
+                list.alpha = startAlpha + ((if (browseExpanded) 1f else 0f) - startAlpha) * fraction
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(animation: android.animation.Animator) { cancelled = true }
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    if (cancelled) return
+                    list.visibility = if (browseExpanded) View.VISIBLE else View.GONE
+                    list.layoutParams = list.layoutParams.apply { height = ViewGroup.LayoutParams.WRAP_CONTENT }
+                    list.alpha = if (browseExpanded) 1f else 0f
+                    if (browseExpanded) { updateVisibleBrowseSnapshots(); syncBrowseSnapshots() }
+                }
+            })
+            start()
+        }
+    }
+
+    private fun updateVisibleBrowseSnapshots() {
+        if (!::browseChannelList.isInitialized) return
+        val snapshots = browseSnapshots ?: BrowseSnapshots(applicationContext) { id, bitmap ->
+            browseCards.filter { it.channel.id == id && it.thumbnail.getGlobalVisibleRect(Rect()) }
+                .forEach { displayBrowseSnapshot(it, bitmap, true) }
+        }.also { browseSnapshots = it }
+        browseCards.forEach { card ->
+            if (browseExpanded && card.thumbnail.getGlobalVisibleRect(Rect())) {
+                val cached = snapshots.cached(card.channel.id)
+                if (cached != null) displayBrowseSnapshot(card, cached, false) else snapshots.loadCached(card.channel.id)
+            } else if (card.bitmap != null) {
+                card.image.animate().cancel(); card.image.setImageDrawable(null); card.bitmap = null
+            }
+        }
+    }
+
+    private fun displayBrowseSnapshot(card: BrowseCard, bitmap: Bitmap, animate: Boolean) {
+        if (card.bitmap === bitmap) return
+        val previous = card.bitmap
+        card.bitmap = bitmap
+        card.image.animate().cancel()
+        if (animate && previous != null) {
+            card.image.setImageDrawable(TransitionDrawable(arrayOf(BitmapDrawable(resources, previous), BitmapDrawable(resources, bitmap))).apply {
+                isCrossFadeEnabled = true; startTransition(225)
+            })
+        } else {
+            card.image.setImageBitmap(bitmap)
+            if (animate) { card.image.alpha = 0f; card.image.animate().alpha(1f).setDuration(225).start() }
+            else card.image.alpha = 1f
+        }
+    }
+
+    private fun syncBrowseSnapshots() {
+        val allowed = ::browseChannelList.isInitialized && portraitPlayer && previewScreenResumed &&
+            ::player.isInitialized && player.playWhenReady && thumbnailReadyGeneration == gen && replay == null &&
+            !(Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode) && !isFinishing
+        if (!allowed) { browseSnapshots?.pause(); return }
+        val snapshots = browseSnapshots ?: BrowseSnapshots(applicationContext) { id, bitmap ->
+            browseCards.filter { it.channel.id == id && it.thumbnail.getGlobalVisibleRect(Rect()) }
+                .forEach { displayBrowseSnapshot(it, bitmap, true) }
+        }.also { browseSnapshots = it }
+        snapshots.start(browseMatches, browseExpanded)
+    }
+
     private fun updatePhoneLayout() {
         if (!::phoneRoot.isInitialized) return
         val portrait = portraitPlayer
+        syncBrowseSnapshots()
         videoStage.layoutParams = LinearLayout.LayoutParams(-1, if (portrait) -2 else 0, if (portrait) 0f else 1f)
         portraitControls.visibility = if (portrait) View.VISIBLE else View.GONE
+        numberPad?.let { pad ->
+            val lp = pad.layoutParams as FrameLayout.LayoutParams
+            lp.bottomMargin = dp(if (portrait) 6 else 76); pad.layoutParams = lp
+        }
         portraitDetails.visibility = if (portrait) View.VISIBLE else View.GONE
         (touchControls.parent as? ViewGroup)?.removeView(touchControls)
         (if (portrait) portraitControls else landscapeControls).addView(touchControls, FrameLayout.LayoutParams(-1, -2))
@@ -435,6 +943,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun togglePhoneFullscreen() {
+        if (portraitPlayer) browseSnapshots?.pause()
         landscapeFullscreen = portraitPlayer
         requestedOrientation = if (landscapeFullscreen) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
     }
@@ -447,6 +956,7 @@ class PlayerActivity : Activity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean("landscapeFullscreen", landscapeFullscreen)
+        outState.putBoolean("browseExpanded", browseExpanded)
         super.onSaveInstanceState(outState)
     }
 
@@ -456,9 +966,12 @@ class PlayerActivity : Activity() {
         val visibility = if (show && !controlsLocked) View.VISIBLE else View.GONE
         touchControls.visibility = visibility; mobileHeader.visibility = visibility; centerControls.visibility = visibility
         unlockControl.visibility = if (controlsLocked && allowUnlock) View.VISIBLE else View.GONE
+        numberPadToggle?.visibility = visibility
+        if (!show || controlsLocked) { numberPad?.animate()?.cancel(); numberPad?.visibility = View.GONE }
         if (!show) { qualityPopup?.dismiss(); ui.removeCallbacks(dismissSwipe); swipeIndicator.visibility = View.GONE }
         immersive = !portraitPlayer && !show && !controlsLocked && allowUnlock
         applyFullscreen()
+        resetMobileAutoHide()
     }
 
     private fun recordingAllowed(): Boolean = replay == null && !errorShown &&
@@ -494,6 +1007,13 @@ class PlayerActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == audioRequestCode) requestRecordingConsent()
+        if (requestCode == reminderPermissionCode) {
+            val pending = pendingShowReminder; pendingShowReminder = null
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED && pending != null &&
+                channels.getOrNull(index)?.id == pending.first && epgNext()?.start == pending.second.start) {
+                scheduleShowReminder(pending.first, pending.second)
+            }
+        }
     }
 
     @Deprecated("Deprecated in Java")
@@ -530,19 +1050,121 @@ class PlayerActivity : Activity() {
         window.decorView.systemUiVisibility = stableVideo or hiddenBars
     }
 
-    private fun enterFloatingPlayer() {
-        stopVideoRecording()
-        if (Build.VERSION.SDK_INT >= 26 && canFloat && !errorShown && player.playbackState == Player.STATE_READY) {
-            try { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()) }
-            catch (_: IllegalStateException) { /* unavailable in the current window state */ }
+    private fun pipAllowed(): Boolean = canFloat && ::player.isInitialized && ::errorCard.isInitialized && !isFinishing && !leavingForChannels && !errorShown &&
+        player.playWhenReady && player.playbackState == Player.STATE_READY
+
+    private fun pipParams(): PictureInPictureParams {
+        val playing = player.playWhenReady
+        val action = PendingIntent.getBroadcast(this, 0, Intent(pipAction).setPackage(packageName),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val icon = if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+        val label = if (playing) "Pause" else "Play"
+        val builder = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9))
+            .setActions(listOf(RemoteAction(Icon.createWithResource(this, icon), label, label, action)))
+        if (Build.VERSION.SDK_INT >= 31) builder.setAutoEnterEnabled(pipAllowed())
+        return builder.build()
+    }
+
+    private fun updatePipParams() {
+        if (Build.VERSION.SDK_INT >= 26 && canFloat && ::player.isInitialized && !isDestroyed) {
+            try { setPictureInPictureParams(pipParams()) } catch (_: IllegalStateException) { }
         }
+    }
+
+    private fun enterFloatingPlayer() {
+        if (Build.VERSION.SDK_INT >= 26 && pipAllowed()) {
+            stopVideoRecording()
+            try { enterPictureInPictureMode(pipParams()) } catch (_: IllegalStateException) { }
+        }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT in 26..30 && pipAllowed()) enterFloatingPlayer()
     }
 
     override fun onPictureInPictureModeChanged(active: Boolean, config: android.content.res.Configuration) {
         super.onPictureInPictureModeChanged(active, config)
+        wasInPip = active
+        if (active) { clearNumberEntry(); hideBuffering(true); browseSnapshots?.pause(); qualityPopup?.dismiss() } else { updateBuffering(); syncBrowseSnapshots() }
         showMobileControls(!active, allowUnlock = !active)
+        if (phone && ::phoneRoot.isInitialized) {
+            if (active) {
+                portraitControls.visibility = View.GONE; portraitDetails.visibility = View.GONE
+                videoStage.layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
+            } else updatePhoneLayout()
+        }
         if (active && ::swipeIndicator.isInitialized) { ui.removeCallbacks(dismissSwipe); swipeIndicator.visibility = View.GONE }
-        if (active) { ui.removeCallbacks(hide); hud.visibility = View.GONE; panel.visibility = View.GONE; noAudio.visibility = View.GONE }
+        if (active) { ui.removeCallbacks(hide); hud.visibility = View.GONE; panel.visibility = View.GONE; noAudio.visibility = View.GONE; errorCard.visibility = View.GONE }
+        updatePipParams()
+    }
+
+    private fun observeXmltv(ch: Channel) {
+        xmltvJob?.cancel()
+        xmltvWindow = XmltvWindow(null, null)
+        if (!phone) return
+        xmltvJob = xmltvScope.launch {
+            try {
+                val dao = withContext(Dispatchers.IO) { XmltvDatabase.get(applicationContext).programmes() }
+                val clock = flow { while (true) { emit(System.currentTimeMillis()); delay(30_000) } }
+                var lastLogged: XmltvWindow? = null
+                dao.observe(ch.id).combine(clock) { entries, now ->
+                    selectXmltvWindow(entries.map { Program(0, it.title, "", it.startTimeMs, it.stopTimeMs, it.description) }, now)
+                }.flowOn(Dispatchers.Default).collect { window ->
+                    if (channels.getOrNull(index)?.id == ch.id) {
+                        if (lastLogged != window) {
+                            android.util.Log.d("EPG_DEBUG", "UI channel=${ch.id} cachedCurrent=${window.current != null} cachedNext=${window.next != null}")
+                            lastLogged = window
+                        }
+                        xmltvWindow = window; updateEpgRow(ch)
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { android.util.Log.d("EPG_DEBUG", "UI channel=${ch.id} cache error=${e.javaClass.simpleName}") }
+        }
+    }
+
+    // Keep native Jio EPG when it is valid, and use XMLTV whenever native data is absent.
+    private fun epgCurrent(): Program? = program?.takeIf { System.currentTimeMillis() in it.start until it.end } ?: xmltvWindow.current
+    private fun epgNext(): Program? = upcoming?.takeIf { it.start > System.currentTimeMillis() } ?: xmltvWindow.next
+
+    private fun updateEpgRow(ch: Channel) {
+        if (!::detailEpgRow.isInitialized) return
+        val now = System.currentTimeMillis()
+        val current = epgCurrent()?.takeIf { replay == null && now in it.start until it.end }
+        val next = epgNext()?.takeIf { replay == null && it.start > now }
+        val parts = listOfNotNull(current?.let { "Now: ${it.title}" }, next?.let { "Next: ${it.title} (${fmt(it.start)})" })
+        detailEpgRow.visibility = if (parts.isEmpty()) View.GONE else View.VISIBLE
+        val state = "channel=${ch.id} visible=${parts.isNotEmpty()} currentStart=${current?.start} nextStart=${next?.start}"
+        if (state != lastEpgUiState) { android.util.Log.d("EPG_DEBUG", "UI emitted $state"); lastEpgUiState = state }
+        detailEpgText.text = parts.joinToString(" · ")
+        reminderBell.visibility = if (next == null) View.GONE else View.VISIBLE
+        val saved = next != null && ShowReminders.contains(this, ch.id, next.start)
+        reminderBell.setColorFilter(if (saved) Color.WHITE else N.TEXT2)
+        reminderBell.contentDescription = if (saved) "Cancel show reminder" else "Set show reminder"
+    }
+
+    private fun toggleShowReminder() {
+        val ch = channels.getOrNull(index) ?: return
+        val show = epgNext()?.takeIf { replay == null } ?: return
+        if (ShowReminders.contains(this, ch.id, show.start)) {
+            ShowReminders.cancel(this, ch.id, show.start); updateEpgRow(ch); return
+        }
+        if (reminderFireAt(show.start, System.currentTimeMillis()) == null) {
+            Toast.makeText(this, "Too late to set a five-minute reminder", Toast.LENGTH_SHORT).show(); return
+        }
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            pendingShowReminder = ch.id to show
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), reminderPermissionCode)
+        } else scheduleShowReminder(ch.id, show)
+    }
+
+    private fun scheduleShowReminder(id: Long, show: Program) {
+        val ch = channels.getOrNull(index)?.takeIf { it.id == id } ?: return
+        if (!ShowReminders.schedule(this, id, Catalog.label(ch), show)) {
+            Toast.makeText(this, "Could not set reminder", Toast.LENGTH_SHORT).show()
+        }
+        updateEpgRow(ch)
     }
 
     private fun updateTouchControls() {
@@ -562,6 +1184,7 @@ class PlayerActivity : Activity() {
             val kisan = ch.name.equals("DD Kisan", true)
             val category = if (kisan) "Agriculture & Rural Development" else if (ch.id < 0) Free.catName(ch.lang) else GENRES[ch.cat].orEmpty()
             detailMeta.text = listOf("${index + 1}/${channels.size}", category, "V Vistaar").filter { it.isNotEmpty() }.joinToString(" · ")
+            updateEpgRow(ch)
             detailDescription.text = if (kisan) "Live broadcast of agricultural news, farming techniques, and rural programs." else ""
             detailDescription.visibility = if (kisan) View.VISIBLE else View.GONE
         }
@@ -670,6 +1293,26 @@ class PlayerActivity : Activity() {
         var x = 0f; var y = 0f; var origin = 0f; var initial = 0f
         var volume = false; var maximum = 1; var applied = -1
         var tracking = false; var swiping = false; var cancelled = false
+        var firstTapX = 0f
+        val taps = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent): Boolean = true
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                if (playerScreenStarted && !isFinishing && !controlsLocked && !panelOpen && !errorShown &&
+                    (Build.VERSION.SDK_INT < 26 || !isInPictureInPictureMode)) pv.performClick()
+                return true
+            }
+            override fun onDoubleTap(e: MotionEvent): Boolean { firstTapX = e.x; return true }
+            override fun onDoubleTapEvent(e: MotionEvent): Boolean {
+                if (e.actionMasked == MotionEvent.ACTION_UP && tracking && !swiping && !cancelled &&
+                    !controlsLocked && !panelOpen && !errorShown &&
+                    (Build.VERSION.SDK_INT < 26 || !isInPictureInPictureMode)) {
+                    videoDoubleTapSeekDelta(firstTapX, e.x, pv.width)?.let { delta ->
+                        if (player.isCurrentMediaItemSeekable) seekBy(delta)
+                    }
+                }
+                return true
+            }
+        }).apply { setIsLongpressEnabled(false) }
         pv.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -677,10 +1320,12 @@ class PlayerActivity : Activity() {
                         (Build.VERSION.SDK_INT < 26 || !isInPictureInPictureMode)
                     swiping = false; cancelled = false
                     x = event.x; y = event.y; volume = x < v.width / 2f
+                    if (tracking) taps.onTouchEvent(event)
                     tracking
                 }
                 MotionEvent.ACTION_MOVE -> {
                     if (!tracking) return@setOnTouchListener false
+                    taps.onTouchEvent(event)
                     if (event.pointerCount != 1 || errorShown || panelOpen || controlsLocked) cancelled = true
                     if (cancelled) return@setOnTouchListener true
                     val dy = y - event.y; val dx = kotlin.math.abs(event.x - x)
@@ -713,12 +1358,12 @@ class PlayerActivity : Activity() {
                     swipeIndicator.visibility = View.VISIBLE
                     true
                 }
-                MotionEvent.ACTION_POINTER_DOWN -> { cancelled = true; tracking }
+                MotionEvent.ACTION_POINTER_DOWN -> { cancelled = true; if (tracking) taps.onTouchEvent(event); tracking }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     if (!tracking) return@setOnTouchListener false
+                    taps.onTouchEvent(event)
                     tracking = false
                     if (swiping) ui.postDelayed(dismissSwipe, 450)
-                    else if (!cancelled && event.actionMasked == MotionEvent.ACTION_UP) v.performClick()
                     true
                 }
                 else -> tracking
@@ -785,6 +1430,8 @@ class PlayerActivity : Activity() {
     }
 
     private fun showError(t: String, m: String) {
+        resolvingLive = false
+        hideBuffering(true)
         if (::swipeIndicator.isInitialized) { ui.removeCallbacks(dismissSwipe); swipeIndicator.visibility = View.GONE }
         val displayed = if (phone) m.replace(". Check your connection and try again.", ".\nCheck your connection and try again.") else m
         errTitle.text = t; errMsg.text = if (phone && '\n' in displayed) android.text.SpannableString(displayed).apply {
@@ -894,7 +1541,12 @@ class PlayerActivity : Activity() {
                     setOnClickListener { select(); qualityPopup?.dismiss(); updateLabels() }
                 }, LinearLayout.LayoutParams(-1, dp(44)))
             }
-            if (portraitPlayer) row("Lock", "", false, false) { controlsLocked = true; showMobileControls(false) }
+            row("Lock", "", false, false) { controlsLocked = true; showMobileControls(false) }
+            row("Sleep Timer", sleepTimerLabel(), false, false) { chooseSleepTimer() }
+            if (canFloat) row("Picture-in-Picture", "", false, false) { enterFloatingPlayer() }
+            row("Auto Data Saver", if (dataSaverEnabled) "On" else "Off", dataSaverEnabled, false) {
+                Store.prefs.edit().putBoolean("mobileDataSaver", !dataSaverEnabled).apply(); applyDataSaver()
+            }
             row("Auto", "Recommended", selectedOverride == null, true) {
                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO).build()
             }
@@ -903,13 +1555,16 @@ class PlayerActivity : Activity() {
                 val label = if (h > 0) "${h}p" else if (t.format.bitrate > 0) "%.1f Mbps".format(t.format.bitrate / 1_000_000.0) else "Default quality"
                 val tag = when { h >= 2160 -> "Ultra HD"; h >= 1080 -> "Full HD"; h >= 720 -> "HD"; h >= 480 -> "SD"; h > 0 -> "Data Saver"; else -> "" }
                 row(label, tag, selectedOverride?.let { it.mediaTrackGroup == t.group && t.index in it.trackIndices } == true, false) {
-                    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(t.group, t.index)).build()
+                    if (dataSaverEnabled && onMeteredCellular() && (h <= 0 || h > 480 || t.format.bitrate > 1_200_000)) {
+                        Toast.makeText(this@PlayerActivity, "Data Saver limits quality on mobile data", Toast.LENGTH_SHORT).show()
+                    } else player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(t.group, t.index)).build()
                 }
             }
         }
         val shell = android.widget.ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(content) }
-        qualityPopup = android.widget.PopupWindow(shell, dp(238), minOf(dp(50 + 44 * (tracks.size + if (portraitPlayer) 2 else 1)), anchor.rootView.height - dp(65)).coerceAtLeast(dp(64)), true).apply {
+        qualityPopup = android.widget.PopupWindow(shell, dp(238), minOf(dp(50 + 44 * (tracks.size + 4)), anchor.rootView.height - dp(65)).coerceAtLeast(dp(64)), true).apply {
             setBackgroundDrawable(rr(0xEB14171F.toInt(), dp(16), 0x32FFFFFF, dp(1))); elevation = dp(8).toFloat(); isOutsideTouchable = true
+            setOnDismissListener { resetMobileAutoHide() }
             showAsDropDown(anchor, 0, dp(6), Gravity.END)
         }
     }
@@ -1034,12 +1689,19 @@ class PlayerActivity : Activity() {
         if (past != null) tuneReplay(past) else tune(index, restore = false)
     }
 
-    private fun tune(i: Int, restore: Boolean = true) {
+    private fun tune(i: Int, restore: Boolean = true, retry: Boolean = false) {
+        cancelReconnect()
+        resumeRetryNeeded = false
+        thumbnailReadyGeneration = -1
+        browseSnapshots?.pause()
+        if (!retry) hideBuffering(true)
         if (restore) saveLivePosition(true)
         stopVideoRecording()
         ui.removeCallbacks(audioCheck); noAudio.visibility = View.GONE
         index = (i + channels.size) % channels.size
+        refreshBrowseChannels()
         val ch = channels[index]; val g = ++gen
+        observeXmltv(ch)
         if (ch.id != lastId) {
             retries = 0
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO).clearOverridesOfType(C.TRACK_TYPE_AUDIO).build()
@@ -1050,6 +1712,9 @@ class PlayerActivity : Activity() {
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setPreferredAudioLanguages(*prefer.toTypedArray()).build()
         }
         hideError(); lastId = ch.id; program = null; upcoming = null; replay = null
+        updateTouchControls()
+        resolvingLive = true
+        updateBuffering()
         pendingResume = if (restore) LiveDiskCache.position(ch) else C.TIME_UNSET
         tuneAt = System.currentTimeMillis()
         if (audit) { ui.removeCallbacks(auditNext); ui.postDelayed(auditNext, 8_000) }
@@ -1062,20 +1727,23 @@ class PlayerActivity : Activity() {
                 runOnUiThread {
                     if (g != gen) return@runOnUiThread
                     program = cur; upcoming = nxt; Catalog.pushRecent(ch.id)
+                    updateTouchControls()
                     resolvedGeneration = g
                     player.setMediaSource(Streams.source(ch, play, cur?.srno ?: 0, persistLive = true))
                     player.prepare()
+                    resolvingLive = false
+                    updateBuffering(); resetMobileAutoHide()
                     showInfo()
                     prefetch(index + 1); prefetch(index - 1)
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    if (g == gen && ch.url.isEmpty() && Api.sessionExpired) { showError("Session expired", "Sign in again to watch your Jio channels."); askSignIn() }
-                    else if (g == gen) showError("Channel unavailable", when {
-                        ch.url.isNotEmpty() -> "${ch.name} can't be played right now. Free streams go offline often, so try another channel."
-                        Api.authFailed(e.message) -> "Couldn't renew your Jio session. Check your connection and try again."
-                        else -> "${ch.name} can't be played right now. It may not be part of your plan, or the broadcaster is off air."
-                    } + "\n(${e.message?.take(90)})")
+                    if (g == gen && player.playWhenReady && !isFinishing && !isDestroyed) {
+                        resolvingLive = true
+                        updateBuffering()
+                        retries = (retries + 1).coerceAtMost(10)
+                        scheduleReconnect { tune(index, retry = true) }
+                    }
                 }
             }
         }.start()
@@ -1083,6 +1751,9 @@ class PlayerActivity : Activity() {
 
     /** Plays a past programme's catch-up stream on the current channel, instead of resolving what's live. */
     private fun tuneReplay(p: Program) {
+        thumbnailReadyGeneration = -1; browseSnapshots?.pause()
+        resolvingLive = false
+        hideBuffering(true)
         saveLivePosition(true); pendingResume = C.TIME_UNSET
         stopVideoRecording()
         ui.removeCallbacks(audioCheck); noAudio.visibility = View.GONE
@@ -1106,6 +1777,7 @@ class PlayerActivity : Activity() {
                     if (g != gen) return@runOnUiThread
                     player.setMediaSource(Streams.source(ch, r.play, p.srno))
                     player.prepare()
+                    updateBuffering()
                     showInfo()
                     prefetch(index + 1); prefetch(index - 1)
                 }
@@ -1125,10 +1797,34 @@ class PlayerActivity : Activity() {
         prefetcher.execute { try { ready[ch.id] = Streams.resolve(ch) } catch (_: Exception) { } }
     }
 
+    private fun switchAdjacentChannel(direction: Int) {
+        val target = adjacentChannelIndex(index, channels.size, direction) ?: return
+        clearNumberEntry()
+        switchToChannel(target)
+    }
+    private fun switchToChannel(target: Int) {
+        if (target !in channels.indices) return
+        saveLivePosition(true)
+        cancelReconnect(); ++gen
+        player.stop()
+        player.playWhenReady = true
+        tune(target, restore = false)
+    }
+
     /** Zaps to channel index [i]; while watching catch-up, asks first so an accidental press can't lose the viewer's place. */
-    private fun zap(i: Int) { if (replay != null) confirmSwitchToLive { tune(i) } else tune(i) }
+    private fun zap(i: Int) { clearNumberEntry(); if (replay != null) confirmSwitchToLive { tune(i) } else tune(i) }
 
     override fun onKeyDown(code: Int, e: KeyEvent): Boolean {
+        if (!controlsLocked && !panelOpen && !errorShown && (Build.VERSION.SDK_INT < 26 || !isInPictureInPictureMode)) {
+            val digit = when (code) {
+                in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> code - KeyEvent.KEYCODE_0
+                in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> code - KeyEvent.KEYCODE_NUMPAD_0
+                else -> -1
+            }
+            if (digit >= 0) { if (e.repeatCount == 0) appendChannelDigit(digit); return true }
+            if (numberInput.isNotEmpty() && (code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER || code == KeyEvent.KEYCODE_DPAD_CENTER)) { tuneEnteredNumber(); return true }
+            if (numberInput.isNotEmpty() && code == KeyEvent.KEYCODE_DEL) { eraseChannelDigit(); return true }
+        }
         if (panelOpen || errorShown) return super.onKeyDown(code, e) // let the sheet / error buttons handle focus movement
         val wasBarVisible = barVisible // before bump(): a hidden guide must not count as showing
         bump()
@@ -1149,7 +1845,12 @@ class PlayerActivity : Activity() {
     // Every exit path (back, "Back to channels", an error screen) ends here, so the caller's list can focus
     // whichever channel was actually left on -- the zapped-to one, not just the one originally tapped to get in.
     override fun finish() {
+        clearNumberEntry()
+        cancelReconnect()
+        leavingForChannels = true
+        updatePipParams()
         saveLivePosition(true)
+        ++gen
         stopVideoRecording()
         if (index in channels.indices) setResult(RESULT_OK, Intent().putExtra("id", channels[index].id))
         super.finish()
@@ -1158,6 +1859,7 @@ class PlayerActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         when {
+            numberPad?.visibility == View.VISIBLE -> { numberPad?.visibility = View.GONE; resetMobileAutoHide() }
             controlsLocked -> { controlsLocked = false; showMobileControls(true) }
             phone && !portraitPlayer -> togglePhoneFullscreen()
             panelOpen -> closePanel()
@@ -1167,7 +1869,19 @@ class PlayerActivity : Activity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (sleepDeadline != 0L && SystemClock.elapsedRealtime() >= sleepDeadline) { sleepExpiry.run(); return }
+        previewScreenResumed = true
+        syncBrowseSnapshots()
+    }
+    override fun onPause() {
+        previewScreenResumed = false
+        browseSnapshots?.pause()
+        super.onPause()
+    }
     override fun onStop() {
+        playerScreenStarted = false; clearNumberEntry(); ui.removeCallbacks(autoHideMobile); hideBuffering(true)
         saveLivePosition(true)
         stopVideoRecording()
         super.onStop(); ui.removeCallbacks(touchTick)
@@ -1177,8 +1891,11 @@ class PlayerActivity : Activity() {
     }
     override fun onStart() {
         super.onStart()
+        playerScreenStarted = true
+        updatePipParams()
         if (::player.isInitialized && resumeAfterBackground) { resumeAfterBackground = false; player.play() }
         if (::touchControls.isInitialized) { ui.removeCallbacks(touchTick); ui.post(touchTick) }
+        updateBuffering(); resetMobileAutoHide()
     }
-    override fun onDestroy() { super.onDestroy(); prefetcher.shutdownNow(); ui.removeCallbacksAndMessages(null); if (::player.isInitialized) player.release() }
+    override fun onDestroy() { cancelReconnect(); ++gen; if (pipReceiverRegistered) { unregisterReceiver(pipReceiver); pipReceiverRegistered = false }; if (wasInPip) { ++gen; if (::player.isInitialized) player.pause() }; xmltvScope.cancel(); ui.removeCallbacks(sleepExpiry); networkCallback?.let { runCatching { (getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(it) } }; networkCallback = null; browseSnapshots?.close(); browseSnapshots = null; browseAnimation?.cancel(); hideBuffering(true); super.onDestroy(); prefetcher.shutdownNow(); ui.removeCallbacksAndMessages(null); if (::player.isInitialized) player.release() }
 }

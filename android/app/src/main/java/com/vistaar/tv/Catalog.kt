@@ -105,7 +105,7 @@ object Catalog {
     /** Most recently watched channel ids, newest first (UI convenience; playback logic doesn't use it). */
     private fun recentIds() = Store.prefs.getString("recent", "")!!.split(",").mapNotNull { it.toLongOrNull() }
     fun pushRecent(id: Long) {
-        val l = (listOf(id) + recentIds().filter { it != id }).take(12)
+        val l = updateRecentHistory(recentIds(), id, favs)
         Store.prefs.edit().putString("recent", l.joinToString(",")).apply()
     }
     fun recents(): List<Channel> = recentIds().mapNotNull { id ->
@@ -128,14 +128,16 @@ object Catalog {
     /** The channel list as last downloaded, kept so the next launch can show it before the network answers. */
     private fun save(c: List<Channel>) {
         val a = org.json.JSONArray()
-        c.forEach { a.put(org.json.JSONObject().put("i", it.id).put("n", it.name).put("o", it.order).put("l", it.lang).put("h", it.hd).put("g", it.logo).put("c", it.cat).put("p", it.premium)) }
+        c.forEach { a.put(org.json.JSONObject().put("i", it.id).put("n", it.name).put("o", it.order).put("l", it.lang).put("h", it.hd).put("g", it.logo).put("c", it.cat).put("p", it.premium).put("epgId", it.epgId).put("slug", it.slug)) }
         Store.prefs.edit().putString("chlist", a.toString()).apply()
+        EpgSync.enqueueInitial(Store.appContext, replace = true)
     }
 
-    private fun loadSaved(): List<Channel> = try {
+    /** Background-safe snapshot of the last locally saved Jio catalogue for XMLTV matching. */
+    internal fun loadSaved(): List<Channel> = try {
         val a = org.json.JSONArray(Store.prefs.getString("chlist", "[]"))
         (0 until a.length()).map { a.getJSONObject(it) }.map {
-            Channel(it.getLong("i"), it.getString("n"), it.getInt("o"), it.getInt("l"), it.getBoolean("h"), it.getString("g"), cat = it.getInt("c"), premium = it.getBoolean("p"))
+            Channel(it.getLong("i"), it.getString("n"), it.getInt("o"), it.getInt("l"), it.getBoolean("h"), it.getString("g"), cat = it.getInt("c"), premium = it.getBoolean("p"), epgId = it.optString("epgId", ""), slug = it.optString("slug", ""))
         }
     } catch (e: Exception) { emptyList() }
 

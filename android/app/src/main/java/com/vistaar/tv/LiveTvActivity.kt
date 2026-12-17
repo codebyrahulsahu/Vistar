@@ -9,6 +9,8 @@ import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.GestureDetector
+import android.view.MotionEvent
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -45,16 +47,25 @@ class LiveTvActivity : Activity() {
     private var cat = -1
     private var channels: List<Channel> = emptyList()
     private var previewCh: Channel? = null
-    private val pp by lazy { PreviewPlayer(this) }
+    private val previewPlayer = lazy { PreviewPlayer(this) }
+    private val pp by previewPlayer
+    private var previewMuted = true
     private var byGenre = true
     private lateinit var tabGenre: LinearLayout
     private lateinit var tabLang: LinearLayout
     private val ui = Handler(Looper.getMainLooper())
+    private var mobileJio: MobileJioTv? = null
+    private var signIn: JioSignInPanel? = null
+    private var screenActive = false
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         Store.init(this)
-        if (!Store.hasAccess) { startActivity(Intent(this, SplashActivity::class.java)); finish(); return }
+        if (resources.configuration.smallestScreenWidthDp < 600 && portraitMode) {
+            mobileJio = MobileJioTv(this, b)
+            setContentView(mobileJio!!.view)
+            return
+        }
         header = Header(this, LiveTvActivity::class.java)
         byGenre = Store.prefs.getBoolean("liveByGenre", true)
         backdrop = ArtView(this).apply { alpha = 0.28f }
@@ -75,7 +86,14 @@ class LiveTvActivity : Activity() {
         }
         val scheduleBtn = LinearLayout(this).apply {
             gravity = Gravity.CENTER; focusSkin(px(14), N.HAIR, 1.04f); setPadding(px(28), 0, px(28), 0)
-            addView(txt("Schedule", 22, N.TEXT2, 500, tag = "p")); setOnClickListener { goTo(GuideActivity::class.java) }
+            addView(txt("Schedule", 22, N.TEXT2, 500, tag = "p")); setOnClickListener {
+                val ch = previewCh ?: return@setOnClickListener
+                startActivity(Intent(this@LiveTvActivity, ScheduleActivity::class.java)
+                    .putExtra("id", ch.id).putExtra("name", ch.name).putExtra("display_name", Catalog.label(ch)).putExtra("logo", ch.logo)
+                        .putExtra("epg_id", ch.epgId.ifEmpty { ch.tvgId }).putExtra("slug", ch.slug).putExtra("channel_number", ch.order)
+                    .putExtra("language", ch.lang).putExtra("hd", ch.hd).putExtra("category", ch.cat)
+                    .putExtra("ids", channels.map { it.id }.toLongArray()))
+            }
         }
         val artBox = FrameLayout(this).apply {
             clipRound(px(24))
@@ -85,6 +103,16 @@ class LiveTvActivity : Activity() {
             addView(liveBadge(), FrameLayout.LayoutParams(-2, -2).apply { setMargins(px(20), px(20), 0, 0) })
             addView(pLogo, FrameLayout.LayoutParams(px(64), px(64), Gravity.BOTTOM).apply { setMargins(px(20), 0, 0, px(20)) })
             addView(pLang, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, px(20), px(24)) })
+            addView(android.widget.ImageView(context).apply {
+                setImageResource(R.drawable.ic_preview_muted); setColorFilter(Color.WHITE)
+                setPadding(px(9), px(9), px(9), px(9)); background = rr(0xAA16191F.toInt(), px(22))
+                contentDescription = "Unmute preview"
+                setOnClickListener {
+                    previewMuted = !previewMuted; pp.setMuted(previewMuted)
+                    setImageResource(if (previewMuted) R.drawable.ic_preview_muted else R.drawable.ic_audio)
+                    contentDescription = if (previewMuted) "Unmute preview" else "Mute preview"
+                }
+            }, FrameLayout.LayoutParams(px(44), px(44), Gravity.TOP or Gravity.END).apply { setMargins(0, px(20), px(20), 0) })
         }
         val aside = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -128,26 +156,38 @@ class LiveTvActivity : Activity() {
             addView(backdrop, FrameLayout.LayoutParams(px(1100), -1, Gravity.END))
             addView(View(context).apply { background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(N.BG, N.BG, 0x9907080A.toInt())) }, FrameLayout.LayoutParams(-1, -1))
             addView(body, FrameLayout.LayoutParams(-1, -1).apply { setMargins(px(88), px(160), px(96), px(54)) })
+            signIn = JioSignInPanel(this@LiveTvActivity) {
+                signIn?.view?.visibility = View.GONE
+                if (screenActive) { Catalog.onChange = { refresh() }; Catalog.start(false); refresh() }
+            }
+            addView(signIn!!.view, FrameLayout.LayoutParams(-1, -1).apply { setMargins(px(88), px(160), px(96), px(54)) })
             addView(header.view, header.layoutParams())
         })
     }
 
     override fun onResume() {
         super.onResume()
-        if (!Store.hasAccess) return
+        screenActive = true
+        mobileJio?.let { it.resume(); return }
+        signIn?.view?.visibility = if (Store.loggedIn) View.GONE else View.VISIBLE
+        if (!Store.loggedIn) return
         Catalog.onChange = { refresh() }
         previewCh?.let { pp.show(it) }
         Catalog.start(false); refresh()
     }
 
-    override fun onPause() { super.onPause(); Catalog.onChange = null; pp.release() }
+    override fun onPause() { screenActive = false; super.onPause(); if (mobileJio != null) mobileJio?.pause() else { Catalog.onChange = null; pp.release() } }
+    override fun onSaveInstanceState(out: Bundle) { mobileJio?.save(out); super.onSaveInstanceState(out) }
+    override fun onDestroy() { signIn?.close(); signIn = null; mobileJio?.close(); mobileJio = null; if (previewPlayer.isInitialized()) pp.close(); super.onDestroy() }
 
     private fun play(ch: Channel) { startActivityForResult(Intent(this, PlayerActivity::class.java).putExtra("id", ch.id).putExtra("ids", channels.map { it.id }.toLongArray()), REQ_PLAY) }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
         super.onActivityResult(req, res, data)
-        if (req == REQ_PLAY) data?.getLongExtra("id", -1)?.let { if (it >= 0) chList.focusPosition(channels.indexOfFirst { c -> c.id == it }) }
+        if (req == REQ_PLAY) data?.getLongExtra("id", -1)?.let { id ->
+            if (id >= 0) { if (mobileJio != null) mobileJio?.select(id) else chList.focusPosition(channels.indexOfFirst { c -> c.id == id }) }
+        }
     }
 
     private fun refresh() {
@@ -309,6 +349,20 @@ class LiveTvActivity : Activity() {
             row.tag = refs
             val skin = row.onFocusChangeListener
             row.setOnFocusChangeListener { x, f -> skin.onFocusChange(x, f); if (f) (refs[6] as? Channel)?.let { preview(it) } }
+            // Keep remote/keyboard click and long-click behavior intact; only touch taps
+            // select first and open the player on the second tap.
+            val taps = GestureDetector(c, object : GestureDetector.SimpleOnGestureListener() {
+                override fun onDown(e: MotionEvent): Boolean = true
+                override fun onSingleTapUp(e: MotionEvent): Boolean {
+                    row.requestFocus(); (refs[6] as? Channel)?.let { preview(it) }; return true
+                }
+                override fun onDoubleTap(e: MotionEvent): Boolean {
+                    (refs[6] as? Channel)?.let { play(it) }; return true
+                }
+                override fun onLongPress(e: MotionEvent) { row.performLongClick() }
+            })
+            @Suppress("ClickableViewAccessibility")
+            row.setOnTouchListener { _, event -> taps.onTouchEvent(event) }
             return object : RecyclerView.ViewHolder(row) {}
         }
 

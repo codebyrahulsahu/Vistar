@@ -15,7 +15,9 @@ import java.util.concurrent.TimeUnit
 data class Channel(val id: Long, val name: String, val order: Int, val lang: Int, val hd: Boolean, val logo: String,
                    val url: String = "", val ua: String = "", val ref: String = "", val cat: Int = 0,
                    /** Jio marks channels outside the base pack (`is_premium`); shown with a crown. */
-                   val premium: Boolean = false)
+                   val premium: Boolean = false,
+                   /** Playlist tvg-id, retained separately from the app's stable channel id for XMLTV matching. */
+                   val tvgId: String = "", val epgId: String = "", val slug: String = "")
 
 /** Genre ids as used by JioTV's channel list (`channelCategoryId`); names from public knowledge, checked against sample channels. */
 val GENRES = mapOf(5 to "Entertainment", 6 to "Movies", 12 to "News", 13 to "Music", 7 to "Kids", 8 to "Sports", 15 to "Devotional",
@@ -189,7 +191,8 @@ object Api {
             .map { Channel(it.optLong("channel_id"), it.optString("channel_name"), it.optInt("channel_order", Int.MAX_VALUE),
                 it.optInt("channelLanguageId"), it.optBoolean("isHD"),
                 it.optString("logoUrl").let { l -> if (l.isEmpty()) "" else "https://jiotv.catchup.cdn.jio.com/dare_images/images/$l" },
-                cat = it.optInt("channelCategoryId"), premium = it.optBoolean("is_premium")) }
+                cat = it.optInt("channelCategoryId"), premium = it.optBoolean("is_premium"),
+                epgId = it.optString("epg_channel_id", it.optString("epg_id", "")), slug = it.optString("channel_slug", it.optString("slug", ""))) }
             .filter { it.id != 0L }.sortedBy { it.order }
     }
 
@@ -200,6 +203,12 @@ object Api {
         return Program(o.optLong("srno"), o.optString("showname"), o.optString("showtime"), ms(o.optLong("startEpoch")), ms(o.optLong("endEpoch")),
             o.optString("description"), o.optBoolean("isCatchupAvailable"))
     }
+
+    /** Channel-scoped Jio response for Schedule; matching/parsing never affects the player EPG. */
+    internal fun scheduleEpg(channel: ScheduleChannel, day: Long): List<Program> = try {
+        val json = JSONObject(get(LISTS + "v1.3/getepg/get?offset=0&channel_id=${channel.id}&langId=6"))
+        parseScheduleResponse(json.optJSONArray("epg"), channel, day)
+    } catch (_: Exception) { emptyList() }
 
     fun epg(channelId: Long, offset: Int = 0): List<Program> = try {
         val arr = JSONObject(get(LISTS + "v1.3/getepg/get?offset=$offset&channel_id=$channelId&langId=6")).optJSONArray("epg")

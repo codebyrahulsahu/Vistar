@@ -61,7 +61,8 @@ object Free {
             main.post {
                 val p = parsed
                 if (p == null) { done(err ?: "Could not load that playlist"); return@post }
-                Store.playlistUrl = url; channels = p.first; cats = p.second; error = null; done(null)
+                Store.playlistUrl = url; channels = p.first; cats = p.second; error = null
+                EpgSync.enqueueInitial(Store.appContext, replace = true); done(null)
             }
         }.start()
     }
@@ -76,10 +77,14 @@ object Free {
             main.post {
                 loading = false
                 if (r.first != null) { channels = r.first!!.first; cats = r.first!!.second } else error = r.second
+                if (r.first != null) EpgSync.enqueueInitial(Store.appContext, replace = true)
                 done()
             }
         }.start()
     }
+
+    /** Reads the active playlist cache on a background thread; never fetches or changes the playlist. */
+    internal fun cachedPlaylist(): String? = runCatching { File(dir, cacheName()).takeIf { it.isFile }?.readText() }.getOrNull()
 
     private fun fetch(force: Boolean) = cachedText(cacheName(), Store.playlistUrl, force)
 
@@ -98,7 +103,7 @@ object Free {
 
     /** Returns (channels, categories) or null with an error message. */
     internal fun parse(text: String): Pair<Pair<List<Channel>, List<String>>?, String?> {
-        class Raw(val id: Long, val name: String, val cat: String, val hd: Boolean, val logo: String, val url: String, val ua: String, val ref: String)
+        class Raw(val id: Long, val name: String, val cat: String, val hd: Boolean, val logo: String, val url: String, val ua: String, val ref: String, val tvgId: String)
         val raw = ArrayList<Raw>(); val seen = HashSet<Long>()
         var info: String? = null; var ua = ""; var ref = ""
         for (l in text.lineSequence()) {
@@ -120,13 +125,13 @@ object Free {
                     val id = -(fnv(attr(i, "tvg-id") + "|" + name) ushr 1) - 1
                     if (!seen.add(id)) continue
                     val cat = attr(i, "group-title").substringBefore(';').trim().ifEmpty { "General" }
-                    raw.add(Raw(id, name, cat, q >= 720, attr(i, "tvg-logo"), line, ua, ref))
+                    raw.add(Raw(id, name, cat, q >= 720, attr(i, "tvg-logo"), line, ua, ref, attr(i, "tvg-id")))
                 }
             }
         }
         if (raw.isEmpty()) return null to "The playlist had no playable channels"
         val cats = raw.groupingBy { it.cat }.eachCount().entries.sortedByDescending { it.value }.map { it.key }
-        val list = raw.mapIndexed { n, r -> Channel(r.id, r.name, n, -(cats.indexOf(r.cat) + 1), r.hd, r.logo, r.url, r.ua, r.ref) }
+        val list = raw.mapIndexed { n, r -> Channel(r.id, r.name, n, -(cats.indexOf(r.cat) + 1), r.hd, r.logo, r.url, r.ua, r.ref, tvgId = r.tvgId) }
         return (list to cats) to null
     }
 }

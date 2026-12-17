@@ -243,6 +243,14 @@ class LogoBox(private val ctx: Context, size: Int, radius: Int, fill: Int = 0xFF
         val c = ctx.px((size / 3).coerceIn(16, 32))
         addView(crown, LayoutParams(c, c, Gravity.TOP or Gravity.END).apply { setMargins(0, ctx.px(2), ctx.px(2), 0) })
     }
+    /** Uses an already-cached logo when available without starting a download. */
+    fun bindCached(ch: Channel) {
+        crown.visibility = if (ch.premium) View.VISIBLE else View.GONE
+        ini.text = ch.name.split(' ').filter { it.isNotEmpty() }.take(2).joinToString("") { it.first().uppercase() }
+        val bitmap = Images.cached(ch.logo)
+        img.setImageBitmap(bitmap)
+        ini.visibility = if (bitmap == null) View.VISIBLE else View.GONE
+    }
     fun bind(ch: Channel) {
         crown.visibility = if (ch.premium) View.VISIBLE else View.GONE
         ini.text = ch.name.split(' ').filter { it.isNotEmpty() }.take(2).joinToString("") { it.first().uppercase() }
@@ -355,22 +363,24 @@ class StripAdapter(
         val w = ctx.mobileDp(if (tiles) 106 else 136)
         val name = ctx.mobileText("", 12, bold = true).apply { isSingleLine = true; ellipsize = android.text.TextUtils.TruncateAt.END }
         val logo = LogoBox(ctx, 140, 24, N.SURFACE)
+        val pin = ImageView(ctx).apply { setImageResource(R.drawable.ic_star); setColorFilter(Color.WHITE); background = rr(0xAA16191F.toInt(), ctx.mobileDp(8)); setPadding(ctx.mobileDp(3), ctx.mobileDp(3), ctx.mobileDp(3), ctx.mobileDp(3)) }
         val box = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL; focusSkin(ctx.mobileDp(10), N.SURFACE, 1f)
             setPadding(ctx.mobileDp(7), ctx.mobileDp(5), ctx.mobileDp(7), ctx.mobileDp(5))
             addView(FrameLayout(ctx).apply {
                 addView(logo, FrameLayout.LayoutParams(-1, -1)); if (!tiles) addView(ctx.mobileBadge(), FrameLayout.LayoutParams(-2, -2))
+                addView(pin, FrameLayout.LayoutParams(ctx.mobileDp(22), ctx.mobileDp(22), Gravity.TOP or Gravity.END))
             }, LinearLayout.LayoutParams(-1, ctx.mobileDp(60)))
             addView(name, LinearLayout.LayoutParams(-1, -2))
             layoutParams = RecyclerView.LayoutParams(w, -2).apply { marginEnd = ctx.mobileDp(6) }
         }
-        return VH(box) { c -> name.text = Catalog.label(c); logo.bind(c) }
+        return VH(box) { c -> name.text = Catalog.label(c); logo.bind(c); pin.visibility = if (Catalog.isFav(c.id)) View.VISIBLE else View.GONE }
     }
 
     override fun onBindViewHolder(h: VH, p: Int) {
         val ch = items[p]; h.bind(ch)
         h.v.setOnClickListener { onClick(ch) }
-        h.v.setOnLongClickListener { onLong(ch); true }
+        h.v.setOnLongClickListener { if (mobileHome) it.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); onLong(ch); true }
         h.v.setOnKeyListener { view, code, ev ->
             if (ev.action != android.view.KeyEvent.ACTION_DOWN) return@setOnKeyListener false
             val strip = view.parent as? RecyclerView ?: return@setOnKeyListener false
@@ -428,7 +438,7 @@ internal fun navTabs(): List<Pair<String, Class<out Activity>>> {
     val jio = Store.loggedIn
     val tabs: List<Pair<String, Class<out Activity>>> = listOf("Home" to HomeActivity::class.java, "Jio TV" to LiveTvActivity::class.java, "Free TV" to FreeTvActivity::class.java,
         "HD" to HdTvActivity::class.java, "Guide" to GuideActivity::class.java, "Favourites" to FavoritesActivity::class.java)
-    return Order.arrange(tabs.filter { jio || it.second != LiveTvActivity::class.java && it.second != GuideActivity::class.java }, "tabs") { it.first }
+    return Order.arrange(tabs.filter { jio || it.second != GuideActivity::class.java }, "tabs") { it.first }
 }
 
 /** The tab to open on: the one chosen in Settings, or Home while that one isn't available (Jio TV and Guide when signed out). */
