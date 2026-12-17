@@ -97,6 +97,7 @@ class PlayerActivity : Activity() {
     private lateinit var numberHud: TextView
     private var numberPad: View? = null
     private var numberPadToggle: View? = null
+    private var numberPadExpanded = false
     private var numberInput = ""
     private var activeChannelNumbers: List<Int> = emptyList()
     private val finishNumberEntry = Runnable { tuneEnteredNumber() }
@@ -105,7 +106,7 @@ class PlayerActivity : Activity() {
     private fun clearNumberEntry() {
         ui.removeCallbacks(finishNumberEntry); ui.removeCallbacks(hideNumberHud); numberInput = ""
         if (::numberHud.isInitialized) numberHud.visibility = View.GONE
-        numberPad?.visibility = View.GONE
+        numberPadExpanded = false; numberPad?.animate()?.cancel(); numberPad?.visibility = View.GONE
     }
     private fun appendChannelDigit(digit: Int) {
         if (digit !in 0..9 || !::numberHud.isInitialized || controlsLocked || isFinishing ||
@@ -169,13 +170,14 @@ class PlayerActivity : Activity() {
 
     private fun setNumberPadVisible(show: Boolean) {
         val pad = numberPad ?: return
+        numberPadExpanded = show
         pad.animate().cancel()
         if (show) {
             pad.visibility = View.VISIBLE; pad.alpha = 0f; pad.scaleX = .9f; pad.scaleY = .9f; pad.translationY = dp(10).toFloat()
             pad.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(180).start()
         } else {
             pad.animate().alpha(0f).scaleX(.9f).scaleY(.9f).translationY(dp(10).toFloat()).setDuration(150)
-                .withEndAction { pad.visibility = View.GONE }.start()
+                .withEndAction { if (!numberPadExpanded) pad.visibility = View.GONE }.start()
         }
     }
 
@@ -292,7 +294,7 @@ class PlayerActivity : Activity() {
     private var browseMatches: List<Channel> = emptyList()
     private var browseSnapshots: BrowseSnapshots? = null
     private var thumbnailReadyGeneration = -1
-    private lateinit var audioShortcut: View
+    private lateinit var audioShortcut: ImageView
     private var qualityPopup: android.widget.PopupWindow? = null
     private val phone get() = resources.configuration.smallestScreenWidthDp < 600
     private val canFloat get() = Build.VERSION.SDK_INT >= 26 && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
@@ -615,7 +617,7 @@ class PlayerActivity : Activity() {
         }
         audioShortcut = headerIcon(R.drawable.ic_audio, "Mute") { toggleMute() }
         numberPadToggle = headerIcon(R.drawable.ic_player_keypad, "Toggle channel keypad") {
-            setNumberPadVisible(numberPad?.visibility != View.VISIBLE)
+            setNumberPadVisible(!numberPadExpanded)
             resetMobileAutoHide()
         }
         playPauseButton.visibility = View.GONE
@@ -967,7 +969,7 @@ class PlayerActivity : Activity() {
         touchControls.visibility = visibility; mobileHeader.visibility = visibility; centerControls.visibility = visibility
         unlockControl.visibility = if (controlsLocked && allowUnlock) View.VISIBLE else View.GONE
         numberPadToggle?.visibility = visibility
-        if (!show || controlsLocked) { numberPad?.animate()?.cancel(); numberPad?.visibility = View.GONE }
+        if (!show || controlsLocked) { numberPadExpanded = false; numberPad?.animate()?.cancel(); numberPad?.visibility = View.GONE }
         if (!show) { qualityPopup?.dismiss(); ui.removeCallbacks(dismissSwipe); swipeIndicator.visibility = View.GONE }
         immersive = !portraitPlayer && !show && !controlsLocked && allowUnlock
         applyFullscreen()
@@ -1859,7 +1861,7 @@ class PlayerActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         when {
-            numberPad?.visibility == View.VISIBLE -> { numberPad?.visibility = View.GONE; resetMobileAutoHide() }
+            numberPadExpanded -> { setNumberPadVisible(false); resetMobileAutoHide() }
             controlsLocked -> { controlsLocked = false; showMobileControls(true) }
             phone && !portraitPlayer -> togglePhoneFullscreen()
             panelOpen -> closePanel()

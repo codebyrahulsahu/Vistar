@@ -54,6 +54,7 @@ class SearchActivity : Activity(), RemoteText {
             setPadding(dp(3), dp(3), dp(3), dp(3)); background = rr(N.SURFACE2, dp(14), N.HAIR, dp(1))
             for ((name, res, dest) in listOf(
                 Triple("Search", R.drawable.ic_search, SearchActivity::class.java),
+                Triple("Jio TV", R.drawable.ic_channels, LiveTvActivity::class.java),
                 Triple("Free TV", R.drawable.ic_channels, FreeTvActivity::class.java),
                 Triple("Favourites", R.drawable.ic_star, FavoritesActivity::class.java)
             )) {
