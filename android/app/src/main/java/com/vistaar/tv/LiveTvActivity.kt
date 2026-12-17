@@ -55,11 +55,12 @@ class LiveTvActivity : Activity() {
     private lateinit var tabLang: LinearLayout
     private val ui = Handler(Looper.getMainLooper())
     private var mobileJio: MobileJioTv? = null
+    private var signIn: JioSignInPanel? = null
+    private var screenActive = false
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         Store.init(this)
-        if (!Store.hasAccess) { startActivity(Intent(this, SplashActivity::class.java)); finish(); return }
         if (resources.configuration.smallestScreenWidthDp < 600 && portraitMode) {
             mobileJio = MobileJioTv(this, b)
             setContentView(mobileJio!!.view)
@@ -155,22 +156,29 @@ class LiveTvActivity : Activity() {
             addView(backdrop, FrameLayout.LayoutParams(px(1100), -1, Gravity.END))
             addView(View(context).apply { background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(N.BG, N.BG, 0x9907080A.toInt())) }, FrameLayout.LayoutParams(-1, -1))
             addView(body, FrameLayout.LayoutParams(-1, -1).apply { setMargins(px(88), px(160), px(96), px(54)) })
+            signIn = JioSignInPanel(this@LiveTvActivity) {
+                signIn?.view?.visibility = View.GONE
+                if (screenActive) { Catalog.onChange = { refresh() }; Catalog.start(false); refresh() }
+            }
+            addView(signIn!!.view, FrameLayout.LayoutParams(-1, -1).apply { setMargins(px(88), px(160), px(96), px(54)) })
             addView(header.view, header.layoutParams())
         })
     }
 
     override fun onResume() {
         super.onResume()
-        if (!Store.hasAccess) return
+        screenActive = true
         mobileJio?.let { it.resume(); return }
+        signIn?.view?.visibility = if (Store.loggedIn) View.GONE else View.VISIBLE
+        if (!Store.loggedIn) return
         Catalog.onChange = { refresh() }
         previewCh?.let { pp.show(it) }
         Catalog.start(false); refresh()
     }
 
-    override fun onPause() { super.onPause(); if (mobileJio != null) mobileJio?.pause() else { Catalog.onChange = null; pp.release() } }
+    override fun onPause() { screenActive = false; super.onPause(); if (mobileJio != null) mobileJio?.pause() else { Catalog.onChange = null; pp.release() } }
     override fun onSaveInstanceState(out: Bundle) { mobileJio?.save(out); super.onSaveInstanceState(out) }
-    override fun onDestroy() { mobileJio?.close(); mobileJio = null; if (previewPlayer.isInitialized()) pp.close(); super.onDestroy() }
+    override fun onDestroy() { signIn?.close(); signIn = null; mobileJio?.close(); mobileJio = null; if (previewPlayer.isInitialized()) pp.close(); super.onDestroy() }
 
     private fun play(ch: Channel) { startActivityForResult(Intent(this, PlayerActivity::class.java).putExtra("id", ch.id).putExtra("ids", channels.map { it.id }.toLongArray()), REQ_PLAY) }
 

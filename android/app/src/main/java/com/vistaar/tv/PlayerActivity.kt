@@ -161,9 +161,21 @@ class PlayerActivity : Activity() {
                     addView(mobileText(label, 12, Color.WHITE, true).apply {
                         gravity = Gravity.CENTER; contentDescription = when (label) { "⌫" -> "Delete digit"; "OK" -> "Tune channel"; else -> "Digit $label" }
                         setOnClickListener { when (label) { "⌫" -> eraseChannelDigit(); "OK" -> tuneEnteredNumber(); else -> appendChannelDigit(label.toInt()) } }
-                    }, LinearLayout.LayoutParams(0, dp(27), 1f))
+                    }, LinearLayout.LayoutParams(0, dp(38), 1f))
                 }
-            }, LinearLayout.LayoutParams(-1, dp(27)))
+            }, LinearLayout.LayoutParams(-1, dp(38)))
+        }
+    }
+
+    private fun setNumberPadVisible(show: Boolean) {
+        val pad = numberPad ?: return
+        pad.animate().cancel()
+        if (show) {
+            pad.visibility = View.VISIBLE; pad.alpha = 0f; pad.scaleX = .9f; pad.scaleY = .9f; pad.translationY = dp(10).toFloat()
+            pad.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(180).start()
+        } else {
+            pad.animate().alpha(0f).scaleX(.9f).scaleY(.9f).translationY(dp(10).toFloat()).setDuration(150)
+                .withEndAction { pad.visibility = View.GONE }.start()
         }
     }
 
@@ -596,12 +608,15 @@ class PlayerActivity : Activity() {
                     addView(liveBadgeMobile)
                 })
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8); marginEnd = dp(6) })
-            audioShortcut = headerIcon(R.drawable.ic_audio, "Audio") { toggleMute() }
-            addView(audioShortcut, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(4) })
             addView(touchLabel("⋮", 24f).apply {
                 contentDescription = "Quality"; background = glass(16); isFocusable = true
                 setOnClickListener { showQualityPopup(it) }
             }, LinearLayout.LayoutParams(dp(42), dp(42)))
+        }
+        audioShortcut = headerIcon(R.drawable.ic_audio, "Mute") { toggleMute() }
+        numberPadToggle = headerIcon(R.drawable.ic_player_keypad, "Toggle channel keypad") {
+            setNumberPadVisible(numberPad?.visibility != View.VISIBLE)
+            resetMobileAutoHide()
         }
         playPauseButton.visibility = View.GONE
         centerControls = LinearLayout(this).apply {
@@ -642,7 +657,6 @@ class PlayerActivity : Activity() {
             liveBadgeMobile.background = if (portrait) rr(N.LIVE, dp(9)) else null
             liveBadgeMobile.textSize = if (portrait) 10f else 14f
             liveBadgeMobile.setPadding(dp(6), if (portrait) dp(3) else 0, dp(if (portrait) 6 else 10), if (portrait) dp(3) else 0)
-            audioShortcut.visibility = if (portrait) View.GONE else View.VISIBLE
             touchControls.background = if (portrait) null else glass(22)
             touchControls.removeAllViews()
             fun addAction(card: LinearLayout, width: Int, iconOnly: Boolean = false, gap: Int = 4) {
@@ -653,6 +667,8 @@ class PlayerActivity : Activity() {
             if (!portrait) addAction(lock, 60)
             addAction(goLive, 60)
             recordCard?.let { addAction(it, 60) }
+            touchControls.addView(audioShortcut, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(4) })
+            touchControls.addView(numberPadToggle, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(4) })
             touchControls.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
             addAction(fullscreen, if (portrait) 44 else 72, iconOnly = portrait, gap = if (portrait) 0 else 4)
             if (!portrait) addAction(fit, 72, gap = 0)
@@ -668,6 +684,7 @@ class PlayerActivity : Activity() {
         else player.volume = unmutedVolume
         audioShortcut.contentDescription = if (player.volume == 0f) "Unmute" else "Mute"
         audioShortcut.alpha = if (player.volume == 0f) .55f else 1f
+        audioShortcut.setImageResource(if (player.volume == 0f) R.drawable.ic_preview_muted else R.drawable.ic_audio)
     }
 
     @Suppress("DEPRECATION")
@@ -700,23 +717,7 @@ class PlayerActivity : Activity() {
             addView(unlockControl, FrameLayout.LayoutParams(dp(82), dp(46), Gravity.BOTTOM or Gravity.START).apply { setMargins(dp(12), 0, 0, dp(12)) })
             addView(makeNumberHud(), FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(8), dp(54), 0, 0) })
             numberPad = createNumberPad()
-            addView(numberPad, FrameLayout.LayoutParams(dp(78), -2, Gravity.TOP or Gravity.END).apply { setMargins(0, dp(88), dp(6), 0) })
-            numberPadToggle = ImageView(context).apply {
-                setImageResource(R.drawable.ic_player_keypad); setColorFilter(Color.WHITE); setPadding(dp(7), dp(7), dp(7), dp(7))
-                background = rr(0x650E1014, dp(16), 0x55FFFFFF, dp(1)); contentDescription = "Toggle channel keypad"; isFocusable = true
-                setOnClickListener {
-                    numberPad?.let { it.visibility = if (it.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
-                    resetMobileAutoHide()
-                }
-            }
-            addView(numberPadToggle, FrameLayout.LayoutParams(dp(32), dp(32), Gravity.TOP or Gravity.END).apply { setMargins(0, dp(54), dp(6), 0) })
-            addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
-                // Keep the pad outside the 184dp centre-control group whenever the viewport permits.
-                val available = ((right - left - dp(184)) / 2 - dp(8)).coerceAtLeast(dp(36)).coerceAtMost(dp(90))
-                numberPad?.let { pad ->
-                    if (pad.layoutParams.width != available) pad.layoutParams = pad.layoutParams.apply { width = available }
-                }
-            }
+            addView(numberPad, FrameLayout.LayoutParams(dp(132), -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(8), dp(60)) })
         }
         portraitControls = FrameLayout(this)
         detailTitle = mobileText("", 23, bold = true)
@@ -931,6 +932,10 @@ class PlayerActivity : Activity() {
         syncBrowseSnapshots()
         videoStage.layoutParams = LinearLayout.LayoutParams(-1, if (portrait) -2 else 0, if (portrait) 0f else 1f)
         portraitControls.visibility = if (portrait) View.VISIBLE else View.GONE
+        numberPad?.let { pad ->
+            val lp = pad.layoutParams as FrameLayout.LayoutParams
+            lp.bottomMargin = dp(if (portrait) 6 else 76); pad.layoutParams = lp
+        }
         portraitDetails.visibility = if (portrait) View.VISIBLE else View.GONE
         (touchControls.parent as? ViewGroup)?.removeView(touchControls)
         (if (portrait) portraitControls else landscapeControls).addView(touchControls, FrameLayout.LayoutParams(-1, -2))
@@ -962,7 +967,7 @@ class PlayerActivity : Activity() {
         touchControls.visibility = visibility; mobileHeader.visibility = visibility; centerControls.visibility = visibility
         unlockControl.visibility = if (controlsLocked && allowUnlock) View.VISIBLE else View.GONE
         numberPadToggle?.visibility = visibility
-        if (!show || controlsLocked) numberPad?.visibility = View.GONE
+        if (!show || controlsLocked) { numberPad?.animate()?.cancel(); numberPad?.visibility = View.GONE }
         if (!show) { qualityPopup?.dismiss(); ui.removeCallbacks(dismissSwipe); swipeIndicator.visibility = View.GONE }
         immersive = !portraitPlayer && !show && !controlsLocked && allowUnlock
         applyFullscreen()

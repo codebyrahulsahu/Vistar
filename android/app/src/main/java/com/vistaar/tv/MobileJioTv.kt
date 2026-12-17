@@ -47,6 +47,9 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
     private var previewChannelId: Long? = null
     private var previewMuted = true
     private var active = false
+    private var foreground = false
+    private val signIn = JioSignInPanel(activity) { syncSignIn(); if (foreground) resume() }
+    private fun syncSignIn() { signIn.view.visibility = if (Store.loggedIn) View.GONE else View.VISIBLE }
     private var previewJob: Job? = null
     private var snapshotJob: Job? = null
     private var all: List<Channel> = emptyList()
@@ -99,7 +102,8 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
                 }
             })
         }, LinearLayout.LayoutParams(-1, dp(46)))
-        addView(LinearLayout(context).apply {
+        addView(FrameLayout(context).apply {
+          addView(LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL; setPadding(dp(4), dp(4), dp(4), 0)
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
@@ -122,6 +126,8 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
                 isVerticalScrollBarEnabled = false
                 addView(previewPanel())
             }, LinearLayout.LayoutParams(0, -1, 1.20f).apply { marginStart = dp(4) })
+          }, FrameLayout.LayoutParams(-1, -1))
+          addView(signIn.view, FrameLayout.LayoutParams(-1, -1))
         }, LinearLayout.LayoutParams(-1, 0, 1f))
     }
 
@@ -165,15 +171,18 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
     }
 
     fun resume() {
+        foreground = true
+        syncSignIn()
+        if (!Store.loggedIn) { active = false; livePreview.release(); return }
         active = true
         Catalog.onChange = { updateChannels() }
         Catalog.start(false)
         updateChannels()
     }
-    fun pause() { active = false; previewChannelId = null; livePreview.release(); channelTaps.reset(); Catalog.onChange = null; previewJob?.cancel(); snapshotJob?.cancel() }
+    fun pause() { foreground = false; active = false; previewChannelId = null; livePreview.release(); channelTaps.reset(); Catalog.onChange = null; previewJob?.cancel(); snapshotJob?.cancel() }
     private fun updateChannels() { all = Catalog.playableChannels(); refresh() }
     fun save(out: Bundle) { out.putBoolean("mobileGenre", genre); out.putInt("mobileCategory", category); out.putLong("mobileSelected", selectedId) }
-    fun close() { active = false; livePreview.close(); previewJob?.cancel(); snapshotJob?.cancel(); scope.cancel() }
+    fun close() { active = false; signIn.close(); livePreview.close(); previewJob?.cancel(); snapshotJob?.cancel(); scope.cancel() }
     private fun selected() = filtered.firstOrNull { it.id == selectedId }
     private fun switchMode(value: Boolean) { if (genre != value) { channelTaps.reset(); genre = value; category = -1; Store.prefs.edit().putBoolean("liveByGenre", value).apply(); refresh() } }
     private fun key(ch: Channel) = if (genre) (if (ch.cat in GENRES) ch.cat else 0) else ch.lang
