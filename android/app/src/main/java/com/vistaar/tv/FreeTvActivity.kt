@@ -57,6 +57,8 @@ open class FreeTvActivity : Activity() {
     private var previewCh: Channel? = null
     private val pp by lazy { PreviewPlayer(this, previewBeforePlay = true) }
     private var previewMuted = true
+    private var screenActive = false
+    private val orientation by lazy { InlineOrientation(this, { screenActive && pp.isPlaying() }, { previewCh?.let { play(it, fullscreen = true) } }) }
     private val ui = Handler(Looper.getMainLooper())
 
     override fun onCreate(b: Bundle?) {
@@ -86,7 +88,8 @@ open class FreeTvActivity : Activity() {
             if (mobile) addView(pFallback, FrameLayout.LayoutParams(mobileDp(72), mobileDp(72), Gravity.CENTER))
             addView(pp.view, FrameLayout.LayoutParams(-1, -1))
             if (!mobile) addView(View(context).apply { background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x0007080A, 0xBF07080A.toInt())) }, FrameLayout.LayoutParams(-1, -1))
-            addView(if (mobile) mobileBadge() else liveBadge(), FrameLayout.LayoutParams(-2, -2).apply { setMargins(px(20), px(20), 0, 0) })
+            val live = if (mobile) previewLiveBadge(this@FreeTvActivity, pp) else liveBadge()
+            addView(live, FrameLayout.LayoutParams(-2, -2).apply { setMargins(px(20), px(20), 0, 0) })
             addView(pLogo, FrameLayout.LayoutParams(size(64, 36), size(64, 36), Gravity.BOTTOM).apply { setMargins(px(20), 0, 0, px(20)) })
             addView(pCat, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, px(20), px(24)) })
             val mute = android.widget.ImageView(context).apply {
@@ -99,19 +102,31 @@ open class FreeTvActivity : Activity() {
                     contentDescription = if (previewMuted) "Unmute preview" else "Mute preview"
                 }
             }
-            if (mobile) addView(android.widget.ImageView(context).apply {
+            val caption = android.widget.ImageView(context).apply {
+                setImageResource(R.drawable.ic_captions); setColorFilter(Color.WHITE); setPadding(mobileDp(6), mobileDp(6), mobileDp(6), mobileDp(6))
+                background = rr(0xAA16191F.toInt(), mobileDp(14)); contentDescription = "Stream captions"
+                setOnClickListener { showInlineCaptionsMenu(this@FreeTvActivity, it, pp) }
+            }
+            if (mobile) addView(caption, FrameLayout.LayoutParams(mobileDp(32), mobileDp(32), Gravity.TOP or Gravity.END).apply { setMargins(0, mobileDp(4), mobileDp(40), 0) })
+            val more = android.widget.ImageView(context).apply {
                 setImageResource(R.drawable.ic_more_vertical); setColorFilter(Color.WHITE); setPadding(mobileDp(6), mobileDp(6), mobileDp(6), mobileDp(6))
                 background = rr(0xAA16191F.toInt(), mobileDp(14)); contentDescription = "Video quality and stream captions"
                 setOnClickListener { showInlinePlayerMenu(this@FreeTvActivity, it, pp) }
-            }, FrameLayout.LayoutParams(mobileDp(32), mobileDp(32), Gravity.TOP or Gravity.END).apply { setMargins(0, mobileDp(4), mobileDp(4), 0) })
-            addView(mute, FrameLayout.LayoutParams(size(44, 28), size(44, 28), Gravity.TOP or Gravity.END).apply { setMargins(0, size(20, 4), size(20, 40), 0) })
+            }
+            if (mobile) addView(more, FrameLayout.LayoutParams(mobileDp(32), mobileDp(32), Gravity.TOP or Gravity.END).apply { setMargins(0, mobileDp(4), mobileDp(4), 0) })
+            addView(mute, FrameLayout.LayoutParams(size(44, 28), size(44, 28), Gravity.TOP or Gravity.END).apply { setMargins(0, size(20, 4), size(20, 76), 0) })
             addView(watchBtn, FrameLayout.LayoutParams(-2, size(60, 38), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = size(20, 4) })
             if (mobile) {
                 val transport = inlinePreviewTransport(this@FreeTvActivity, pp, { stepPreview(-1) }, { stepPreview(1) })
                 addView(transport, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
                 addView(previewHdHint(this@FreeTvActivity, pp), FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(mobileDp(4), mobileDp(30), 0, 0) })
-                previewAutoHide(this, mute, watchBtn, transport)
+                previewAutoHide(this, pp, mute, watchBtn, transport, caption, more, live)
             }
+        }
+        if (mobile) bindPreviewExpansion(artBox, pp) { fraction ->
+            val base = (resources.displayMetrics.widthPixels - mobileDp(24)) * 9 / 16
+            val lp = artBox.layoutParams
+            if (lp != null) { lp.height = base + (mobileDp(32) * fraction).toInt(); artBox.layoutParams = lp }
         }
         val aside = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -161,6 +176,8 @@ open class FreeTvActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (!Store.hasAccess) return
+        screenActive = true
+        if (mobile) orientation.resume()
         Catalog.onChange = { refresh() }
         previewCh?.let { pp.show(it) }
         Catalog.start(false); refresh()
@@ -168,10 +185,10 @@ open class FreeTvActivity : Activity() {
     }
 
     override fun onNewIntent(i: Intent?) { super.onNewIntent(i); if (i != null) setIntent(i) }
-    override fun onPause() { super.onPause(); Catalog.onChange = null; pp.release() }
-    override fun onDestroy() { pp.close(); super.onDestroy() }
+    override fun onPause() { screenActive = false; if (mobile) orientation.pause(); super.onPause(); Catalog.onChange = null; pp.release() }
+    override fun onDestroy() { if (mobile) orientation.pause(); pp.close(); super.onDestroy() }
 
-    private fun play(ch: Channel, fullscreen: Boolean = false) { pp.release(); startActivityForResult(Intent(this, PlayerActivity::class.java).putExtra("id", ch.id).putExtra("fullscreen", fullscreen).putExtra("inline_origin", mobile && fullscreen).putExtra("hd", hdOnly).putExtra("ids", channels.map { it.id }.toLongArray()), REQ_PLAY) }
+    private fun play(ch: Channel, fullscreen: Boolean = false) { pp.release(); startActivityForResult(Intent(this, PlayerActivity::class.java).putExtra("id", ch.id).putExtra("fullscreen", fullscreen).putExtra("inline_origin", mobile && fullscreen).putExtra("home_rotation", mobile && fullscreen).putExtra("hd", hdOnly).putExtra("ids", channels.map { it.id }.toLongArray()), REQ_PLAY) }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {

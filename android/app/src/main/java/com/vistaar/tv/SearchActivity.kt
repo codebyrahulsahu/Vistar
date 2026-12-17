@@ -197,6 +197,7 @@ class SearchActivity : Activity(), RemoteText {
     }
 
     private fun startVoiceSearch() {
+        showKeyboard()
         if (listening) { stopVoiceSearch(); return }
         if (Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
             Toast.makeText(this, "On-device voice search is unavailable", Toast.LENGTH_SHORT).show(); return
@@ -204,7 +205,6 @@ class SearchActivity : Activity(), RemoteText {
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), voicePermissionRequest); return
         }
-        hideKeyboard()
         try {
             val speech = SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
             recognizer = speech; listening = true; input.hint = "Listening…"
@@ -223,12 +223,17 @@ class SearchActivity : Activity(), RemoteText {
                     val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                     stopVoiceSearch(); if (!text.isNullOrBlank()) setQuery(normalizeVoiceNumber(text).take(40))
                 }
-                override fun onPartialResults(partialResults: Bundle?) = Unit
+                override fun onPartialResults(partialResults: Bundle?) {
+                    if (!listening) return
+                    partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                        ?.takeIf { it.isNotBlank() }?.let { setQuery(normalizeVoiceNumber(it).take(40)) }
+                }
                 override fun onEvent(eventType: Int, params: Bundle?) = Unit
             })
             speech.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true))
+                .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true))
         } catch (_: Exception) { stopVoiceSearch(); Toast.makeText(this, "On-device voice search is unavailable", Toast.LENGTH_SHORT).show() }
     }
 

@@ -89,6 +89,13 @@ class PlayerActivity : Activity() {
     private data class Track(val group: TrackGroup, val index: Int, val format: Format)
 
     private lateinit var touchControls: LinearLayout
+    private lateinit var touchControlStack: LinearLayout
+    private lateinit var mobileSeek: android.widget.SeekBar
+    private lateinit var mobileSeekTime: TextView
+    private lateinit var mobileSeekEnd: TextView
+    private lateinit var mobileGoLive: TextView
+    private lateinit var seekIndicator: TextView
+    private var seekingMobile = false
     private lateinit var mobileHeader: LinearLayout
     private lateinit var centerControls: LinearLayout
     private lateinit var mobileTitle: TextView
@@ -194,14 +201,14 @@ class PlayerActivity : Activity() {
         if (canAutoHideMobile()) showMobileControls(false)
     }
     private fun canAutoHideMobile(): Boolean = phone && ::touchControls.isInitialized && touchVisible &&
-        !controlsLocked && !interactingWithControls && playerScreenStarted && window.decorView.hasWindowFocus() &&
+        !controlsLocked && !interactingWithControls && !seekingMobile && !numberPadExpanded && playerScreenStarted && window.decorView.hasWindowFocus() &&
         ::player.isInitialized && player.playWhenReady && player.playbackState == Player.STATE_READY &&
         !resolvingLive && !panelOpen && (qualityPopup?.isShowing != true) &&
         (!::errorCard.isInitialized || !errorShown) &&
         (Build.VERSION.SDK_INT < 26 || !isInPictureInPictureMode)
     private fun resetMobileAutoHide() {
         ui.removeCallbacks(autoHideMobile)
-        if (canAutoHideMobile()) ui.postDelayed(autoHideMobile, 4_000)
+        if (canAutoHideMobile()) ui.postDelayed(autoHideMobile, 1_500)
     }
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (phone) {
@@ -432,7 +439,9 @@ class PlayerActivity : Activity() {
                         resumeRetryNeeded = false; resolvingLive = true; retries = 0
                         updateBuffering(); scheduleReconnect { tune(index, retry = true) }
                     }
-                    updateTouchControls(); updateBuffering(); syncBrowseSnapshots(); updatePipParams(); resetMobileAutoHide()
+                    updateTouchControls(); updateBuffering(); syncBrowseSnapshots(); updatePipParams()
+                    if (!playWhenReady && playerScreenStarted && ::touchControls.isInitialized && !controlsLocked) showMobileControls(true)
+                    resetMobileAutoHide()
                 }
                 override fun onRenderedFirstFrame() {
                     if (resolvedGeneration == gen && replay == null) { thumbnailReadyGeneration = gen; syncBrowseSnapshots() }
@@ -473,7 +482,7 @@ class PlayerActivity : Activity() {
             buildTouchControls()
             installVideoSwipes()
             pv.setOnClickListener {
-                if (!controlsLocked && !panelOpen && !errorShown) showMobileControls(!touchVisible)
+                if (!controlsLocked && !panelOpen && !errorShown) showMobileControls(true)
             }
         }
         noAudio = txt("This stream has no audio", 22, N.TEXT, 500).apply {
@@ -640,8 +649,14 @@ class PlayerActivity : Activity() {
                     addView(brand, LinearLayout.LayoutParams(dp(13), dp(13)))
                     addView(brandName, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(4); marginEnd = dp(7) })
                     addView(liveBadgeMobile)
+                    mobileGoLive = mobileText("", 10, Color.WHITE, true).apply {
+                        visibility = View.GONE; setPadding(dp(6), dp(3), dp(6), dp(3)); background = glass(8)
+                        setOnClickListener { if (replay != null) tune(index) else if (player.isCurrentMediaItemLive) player.seekToDefaultPosition() }
+                    }
+                    addView(mobileGoLive, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(4) })
                 })
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8); marginEnd = dp(6) })
+            addView(headerIcon(R.drawable.ic_captions, "Stream captions") { chooseStreamCaptions() }, LinearLayout.LayoutParams(dp(38), dp(42)).apply { marginEnd = dp(4) })
             recordCard?.let { addView(it, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(4) }) }
             addView(touchLabel("⋮", 24f).apply {
                 contentDescription = "Quality"; background = glass(16); isFocusable = true
@@ -677,6 +692,30 @@ class PlayerActivity : Activity() {
         val fullscreen = touchButton("Fullscreen", R.drawable.ic_fullscreen) { togglePhoneFullscreen() }
         touchControls = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), dp(7), dp(10), dp(5)); elevation = dp(8).toFloat()
+        }
+        mobileSeekTime = mobileText("0:00", 10, Color.WHITE)
+        mobileSeekEnd = mobileText("LIVE", 10, Color.WHITE, true)
+        mobileSeek = android.widget.SeekBar(this).apply {
+            max = 1000; contentDescription = "Seek playback"
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: android.widget.SeekBar, value: Int, fromUser: Boolean) {
+                    if (fromUser && player.duration > 0 && player.duration != C.TIME_UNSET) mobileSeekTime.text = seekClock(player.duration * value / 1000)
+                }
+                override fun onStartTrackingTouch(bar: android.widget.SeekBar) { seekingMobile = true; ui.removeCallbacks(autoHideMobile) }
+                override fun onStopTrackingTouch(bar: android.widget.SeekBar) {
+                    val duration = player.duration
+                    if (player.isCurrentMediaItemSeekable && duration > 0 && duration != C.TIME_UNSET) player.seekTo(duration * bar.progress / 1000)
+                    seekingMobile = false; resetMobileAutoHide()
+                }
+            })
+        }
+        touchControlStack = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), 0, dp(8), 0)
+                addView(mobileSeekTime); addView(mobileSeek, LinearLayout.LayoutParams(0, dp(30), 1f)); addView(mobileSeekEnd)
+            }, LinearLayout.LayoutParams(-1, dp(32)))
+            addView(touchControls, LinearLayout.LayoutParams(-1, -2))
         }
         arrangeControls = {
             val portrait = portraitPlayer
@@ -739,6 +778,11 @@ class PlayerActivity : Activity() {
             }
             addView(slowStreamPill, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(12) })
             addView(swipeIndicator, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+            seekIndicator = mobileText("", 16, Color.WHITE, true).apply {
+                gravity = Gravity.CENTER; visibility = View.GONE; background = rr(0xCC16191F.toInt(), dp(28)); elevation = dp(14).toFloat()
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+            }
+            addView(seekIndicator, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
             addView(mobileHeader, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { setMargins(dp(8), dp(8), dp(8), 0) })
             addView(centerControls, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
             landscapeControls = FrameLayout(context)
@@ -998,8 +1042,8 @@ class PlayerActivity : Activity() {
             lp.bottomMargin = dp(if (portrait) 6 else 76); pad.layoutParams = lp
         }
         portraitDetails.visibility = if (portrait) View.VISIBLE else View.GONE
-        (touchControls.parent as? ViewGroup)?.removeView(touchControls)
-        (if (portrait) portraitControls else landscapeControls).addView(touchControls, FrameLayout.LayoutParams(-1, -2))
+        (touchControlStack.parent as? ViewGroup)?.removeView(touchControlStack)
+        (if (portrait) portraitControls else landscapeControls).addView(touchControlStack, FrameLayout.LayoutParams(-1, -2))
         arrangeControls(); showMobileControls(!errorShown, allowUnlock = !errorShown); phoneRoot.requestApplyInsets(); updateTouchControls()
     }
 
@@ -1027,7 +1071,7 @@ class PlayerActivity : Activity() {
         if (!::touchControls.isInitialized) return
         touchVisible = show
         val visibility = if (show && !controlsLocked) View.VISIBLE else View.GONE
-        touchControls.visibility = visibility; mobileHeader.visibility = visibility; centerControls.visibility = visibility
+        touchControlStack.visibility = visibility; mobileHeader.visibility = visibility; centerControls.visibility = visibility
         unlockControl.visibility = if (controlsLocked && allowUnlock) View.VISIBLE else View.GONE
         numberPadToggle?.visibility = visibility
         if (!show || controlsLocked) { numberPadExpanded = false; numberPad?.animate()?.cancel(); numberPad?.visibility = View.GONE }
@@ -1099,6 +1143,24 @@ class PlayerActivity : Activity() {
         if (PlayerRecordingService.active) startService(Intent(this, PlayerRecordingService::class.java).setAction(PlayerRecordingService.STOP))
     }
 
+    private fun animateSeekIndicator(delta: Long) {
+        if (!::seekIndicator.isInitialized) return
+        val lp = seekIndicator.layoutParams as FrameLayout.LayoutParams
+        lp.gravity = Gravity.CENTER_VERTICAL or if (delta < 0) Gravity.START else Gravity.END
+        lp.setMargins(dp(24), 0, dp(24), 0); seekIndicator.layoutParams = lp
+        seekIndicator.text = if (delta < 0) "−10s" else "+10s"
+        seekIndicator.animate().cancel(); seekIndicator.alpha = 1f; seekIndicator.scaleX = .85f; seekIndicator.scaleY = .85f; seekIndicator.visibility = View.VISIBLE
+        seekIndicator.animate().setStartDelay(0).scaleX(1f).scaleY(1f).setDuration(160).withEndAction {
+            seekIndicator.animate().alpha(0f).setDuration(350).setStartDelay(300).withEndAction { seekIndicator.visibility = View.GONE }.start()
+        }.start()
+    }
+
+    private fun seekClock(ms: Long): String {
+        val seconds = ms.coerceAtLeast(0) / 1000
+        return if (seconds >= 3600) "%d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60)
+            else "%d:%02d".format(seconds / 60, seconds % 60)
+    }
+
     private fun seekBy(delta: Long) {
         val target = seekTarget(player.currentPosition, player.duration, delta, player.isCurrentMediaItemSeekable)
         if (target == null) android.widget.Toast.makeText(this, "This stream does not support seeking.", android.widget.Toast.LENGTH_SHORT).show()
@@ -1158,6 +1220,7 @@ class PlayerActivity : Activity() {
             } else updatePhoneLayout()
         }
         if (active && ::swipeIndicator.isInitialized) { ui.removeCallbacks(dismissSwipe); swipeIndicator.visibility = View.GONE }
+        if (active && ::seekIndicator.isInitialized) { seekIndicator.animate().cancel(); seekIndicator.visibility = View.GONE }
         if (active) { ui.removeCallbacks(hide); hud.visibility = View.GONE; panel.visibility = View.GONE; noAudio.visibility = View.GONE; errorCard.visibility = View.GONE }
         updatePipParams()
     }
@@ -1238,6 +1301,17 @@ class PlayerActivity : Activity() {
             playPauseButton.text = label
             (playPauseButton.parent as View).contentDescription = label
             playPauseIcon.setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
+        }
+        if (::mobileSeek.isInitialized && !seekingMobile) {
+            val duration = player.duration; val position = player.currentPosition
+            val canSeek = player.isCurrentMediaItemSeekable && duration > 0 && duration != C.TIME_UNSET
+            mobileSeek.isEnabled = canSeek
+            mobileSeek.progress = if (canSeek) ((position.coerceIn(0, duration).toDouble() / duration) * 1000).toInt() else 0
+            mobileSeekTime.text = seekClock(position)
+            mobileSeekEnd.text = if (player.isCurrentMediaItemLive) "LIVE" else if (canSeek) seekClock(duration) else "--:--"
+            val behind = if (replay == null && player.isCurrentMediaItemLive) behindLiveWindow(duration, position, canSeek) else null
+            mobileGoLive.visibility = if (behind != null && behind >= 2_000) View.VISIBLE else View.GONE
+            if (behind != null && behind >= 2_000) mobileGoLive.text = "GO LIVE (−${behind / 1000}s)"
         }
         val title = replay?.title ?: Catalog.label(channels[index])
         mobileTitle.text = if (portraitPlayer) title else "$title · ${index + 1}/${channels.size}"
@@ -1370,7 +1444,7 @@ class PlayerActivity : Activity() {
                     !controlsLocked && !panelOpen && !errorShown &&
                     (Build.VERSION.SDK_INT < 26 || !isInPictureInPictureMode)) {
                     videoDoubleTapSeekDelta(firstTapX, e.x, pv.width)?.let { delta ->
-                        if (player.isCurrentMediaItemSeekable) seekBy(delta)
+                        if (player.isCurrentMediaItemSeekable) { seekBy(delta); animateSeekIndicator(delta) }
                     }
                 }
                 return true
@@ -1636,8 +1710,8 @@ class PlayerActivity : Activity() {
     /** Only selects subtitle tracks carried by the stream; no speech recognition or translation is implied. */
     private fun chooseStreamCaptions() {
         AlertDialog.Builder(this).setTitle("Stream captions")
-            .setItems(arrayOf("Off", "Hindi (if available)", "English (if available)")) { _, which ->
-                StreamCaptions.select(player, when (which) { 1 -> "hi"; 2 -> "en"; else -> null })
+            .setItems(arrayOf("Auto (stream captions)", "Off", "Hindi (if available)", "English (if available)")) { _, which ->
+                StreamCaptions.select(player, when (which) { 0 -> "auto"; 2 -> "hi"; 3 -> "en"; else -> null })
             }.show()
     }
 

@@ -24,29 +24,31 @@ internal class HomeInlinePlayer(private val activity: Activity, private val full
     private val progress = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
         max = 1000; this.progress = 1000; progressTintList = ColorStateList.valueOf(N.LIVE)
     }
+    private var expansion = 0f
     val view: View = object : FrameLayout(activity) {
         override fun onMeasure(w: Int, h: Int) {
             val width = View.MeasureSpec.getSize(w)
-            super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(width * 9 / 16, View.MeasureSpec.EXACTLY))
+            super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(width * 9 / 16 + (minOf(dp(32), width / 12) * expansion).toInt(), View.MeasureSpec.EXACTLY))
         }
     }.apply {
         background = rr(N.SURFACE2, dp(12), N.HAIR, dp(1)); clipRound(dp(12))
         addView(fallback, FrameLayout.LayoutParams(dp(72), dp(72), Gravity.CENTER))
         addView(preview.view, FrameLayout.LayoutParams(-1, -1))
-        addView(activity.mobileText("● LIVE", 10, Color.WHITE, true).apply {
-            gravity = Gravity.CENTER; setPadding(dp(6), dp(3), dp(6), dp(3)); background = rr(N.LIVE, dp(4))
-        }, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(8), dp(8), 0, 0) })
+        val live = previewLiveBadge(activity, preview)
+        addView(live, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(8), dp(8), 0, 0) })
         fun icon(res: Int, description: String, action: (View) -> Unit) = ImageView(context).apply {
             setImageResource(res); setColorFilter(Color.WHITE); contentDescription = description
             setPadding(dp(8), dp(8), dp(8), dp(8)); background = rr(0x9916191F.toInt(), dp(10))
             setOnClickListener { action(it) }
         }
         val topMenu = icon(R.drawable.ic_more_vertical, "Video quality and stream captions") { showInlinePlayerMenu(activity, it, preview) }
-        addView(LinearLayout(context).apply {
+        val topControls = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(watermark, LinearLayout.LayoutParams(dp(32), dp(32)))
+            addView(icon(R.drawable.ic_captions, "Stream captions") { showInlineCaptionsMenu(activity, it, preview) }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginStart = dp(4) })
             addView(topMenu, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginStart = dp(4) })
-        }, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, dp(6), dp(6), 0) })
+        }
+        addView(topControls, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, dp(6), dp(6), 0) })
         val sound = icon(R.drawable.ic_preview_muted, "Unmute") { v ->
             muted = !muted; preview.setMuted(muted)
             (v as ImageView).setImageResource(if (muted) R.drawable.ic_preview_muted else R.drawable.ic_audio)
@@ -55,16 +57,17 @@ internal class HomeInlinePlayer(private val activity: Activity, private val full
         val transport = inlinePreviewTransport(activity, preview, previous, next)
         addView(transport, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         addView(previewHdHint(activity, preview), FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(8), dp(34), 0, 0) })
-        previewAutoHide(this, transport)
-        addView(LinearLayout(context).apply {
+        val bottomControls = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), 0, dp(6), 0)
             addView(channelLogo, LinearLayout.LayoutParams(dp(32), dp(32)))
             addView(channelName, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6) })
             addView(sound, LinearLayout.LayoutParams(dp(38), dp(38)))
             addView(icon(R.drawable.ic_fullscreen, "Full screen") { fullscreen() }, LinearLayout.LayoutParams(dp(38), dp(38)))
-        }, FrameLayout.LayoutParams(-1, dp(44), Gravity.BOTTOM).apply { bottomMargin = dp(4) })
+        }
+        addView(bottomControls, FrameLayout.LayoutParams(-1, dp(44), Gravity.BOTTOM).apply { bottomMargin = dp(4) })
+        previewAutoHide(this, preview, transport, topControls, bottomControls, live)
         addView(progress, FrameLayout.LayoutParams(-1, dp(3), Gravity.BOTTOM))
-    }
+    }.also { frame -> bindPreviewExpansion(frame, preview) { expansion = it; frame.requestLayout() } }
     fun bind(ch: Channel, start: Boolean) {
         channel = ch; fallback.bind(ch); watermark.bind(ch); channelLogo.bind(ch)
         progress.progress = progress.max
