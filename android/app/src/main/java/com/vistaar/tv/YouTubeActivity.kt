@@ -2,14 +2,17 @@ package com.vistaar.tv
 
 import android.app.Activity
 import android.graphics.Color
+import android.content.Intent
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 
 /** Official YouTube site in an isolated view with no application JavaScript bridge. */
 class YouTubeActivity : Activity() {
@@ -46,7 +49,15 @@ class YouTubeActivity : Activity() {
                 override fun onHideCustomView() { exitVideoFullscreen() }
             }
         }
-        root.addView(web, FrameLayout.LayoutParams(-1, -1)); setContentView(root)
+        if (portraitMode) {
+            root.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK)
+                addView(splitTvNav(YouTubeActivity::class.java) { web.reload() })
+                addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
+                addView(MobileTabBar(this@YouTubeActivity, YouTubeActivity::class.java), LinearLayout.LayoutParams(-1, mobileDp(72)).apply { setMargins(mobileDp(12), 0, mobileDp(12), mobileDp(6)) })
+            }, FrameLayout.LayoutParams(-1, -1))
+        } else root.addView(web, FrameLayout.LayoutParams(-1, -1))
+        setContentView(root)
         web.loadUrl("https://m.youtube.com/")
     }
     @Suppress("DEPRECATION")
@@ -57,7 +68,8 @@ class YouTubeActivity : Activity() {
     }
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() { if (full != null) exitVideoFullscreen() else if (web.canGoBack()) web.goBack() else super.onBackPressed() }
+    override fun onNewIntent(i: Intent?) { super.onNewIntent(i); if (i != null) setIntent(i) }
     override fun onPause() { web.onPause(); super.onPause() }
-    override fun onResume() { super.onResume(); web.onResume() }
-    override fun onDestroy() { exitVideoFullscreen(); root.removeView(web); web.destroy(); super.onDestroy() }
+    override fun onResume() { super.onResume(); web.onResume(); if (portraitMode) resumeMobileTab(web) }
+    override fun onDestroy() { exitVideoFullscreen(); (web.parent as? ViewGroup)?.removeView(web); web.destroy(); super.onDestroy() }
 }

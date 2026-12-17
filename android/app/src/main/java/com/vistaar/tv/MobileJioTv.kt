@@ -70,10 +70,12 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
     private fun dp(n: Int) = activity.mobileDp(n)
     private fun text(value: String, size: Int, color: Int = N.TEXT, bold: Boolean = false) = activity.mobileText(value, size, color, bold)
 
+    var transitionContent: View? = null
+        private set
     val view: View = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK)
-        addView(activity.splitTvNav(LiveTvActivity::class.java))
-        addView(FrameLayout(context).apply {
+        addView(activity.splitTvNav(LiveTvActivity::class.java) { Catalog.start(true); updateChannels() })
+        val content = FrameLayout(context).apply {
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(previewPanel(), LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), dp(4), dp(12), dp(6)) })
@@ -99,7 +101,10 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
                 }, LinearLayout.LayoutParams(-1, 0, 1f).apply { setMargins(dp(6), 0, dp(6), 0) })
             }, FrameLayout.LayoutParams(-1, -1))
             addView(signIn.view, FrameLayout.LayoutParams(-1, -1))
-        }, LinearLayout.LayoutParams(-1, 0, 1f))
+        }
+        transitionContent = content
+        addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
+        addView(MobileTabBar(activity, LiveTvActivity::class.java), LinearLayout.LayoutParams(-1, dp(72)).apply { setMargins(dp(12), 0, dp(12), dp(6)) })
     }
 
     private fun previewPanel() = LinearLayout(activity).apply {

@@ -173,7 +173,7 @@ class LiveTvActivity : Activity() {
     override fun onResume() {
         super.onResume()
         screenActive = true
-        mobileJio?.let { it.resume(); return }
+        mobileJio?.let { it.resume(); resumeMobileTab(it.transitionContent); return }
         signIn?.view?.visibility = if (Store.loggedIn) View.GONE else View.VISIBLE
         if (!Store.loggedIn) return
         Catalog.onChange = { refresh() }
@@ -181,6 +181,7 @@ class LiveTvActivity : Activity() {
         Catalog.start(false); refresh()
     }
 
+    override fun onNewIntent(i: Intent?) { super.onNewIntent(i); if (i != null) setIntent(i) }
     override fun onPause() { screenActive = false; super.onPause(); if (mobileJio != null) mobileJio?.pause() else { Catalog.onChange = null; pp.release() } }
     override fun onSaveInstanceState(out: Bundle) { mobileJio?.save(out); super.onSaveInstanceState(out) }
     override fun onDestroy() { signIn?.close(); signIn = null; mobileJio?.close(); mobileJio = null; if (previewPlayer.isInitialized()) pp.close(); super.onDestroy() }
