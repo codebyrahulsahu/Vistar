@@ -1,0 +1,62 @@
+package com.vistaar.tv
+
+import android.content.Context
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+
+/**
+ * Process-wide playback owner. Activities attach/detach their own video surfaces;
+ * the ExoPlayer itself survives the preview-to-fullscreen handoff and configuration changes.
+ */
+object SharedPlayback {
+    data class PreviewHandoff(val channelId: Long, val cur: Program?, val nxt: Program?)
+
+    @Volatile private var instance: ExoPlayer? = null
+    @Volatile private var previewChannelId: Long = -1L
+    @Volatile private var previewResolved: Streams.Resolved? = null
+    @Volatile var handoffPending: Boolean = false
+        private set
+
+    @Synchronized
+    fun get(context: Context): ExoPlayer {
+        instance?.let { return it }
+        return ExoPlayer.Builder(
+            context.applicationContext,
+            DefaultRenderersFactory(context.applicationContext).setEnableDecoderFallback(true)
+        ).setLoadControl(
+            DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 50_000, 1_000, 2_000).build()
+        ).build().also { instance = it }
+    }
+
+    @Synchronized
+    fun publishPreview(channel: Channel, resolved: Streams.Resolved) {
+        previewChannelId = channel.id
+        previewResolved = resolved
+    }
+
+    @Synchronized
+    fun markHandoff(channelId: Long): Boolean {
+        if (previewChannelId != channelId || previewResolved == null) return false
+        handoffPending = true
+        return true
+    }
+
+    @Synchronized
+    fun claimPreview(channelId: Long): PreviewHandoff? {
+        val resolved = previewResolved
+        val result = if (handoffPending && previewChannelId == channelId && resolved != null &&
+            instance?.currentMediaItem != null) PreviewHandoff(channelId, resolved.cur, resolved.nxt) else null
+        handoffPending = false
+        previewChannelId = -1L
+        previewResolved = null
+        return result
+    }
+
+    @Synchronized
+    fun clearPreview() {
+        if (handoffPending) return
+        previewChannelId = -1L
+        previewResolved = null
+    }
+}
