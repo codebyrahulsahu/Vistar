@@ -67,7 +67,7 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
         gen++
         wait?.let { ui.removeCallbacks(it) }; wait = null
         view.animate().cancel(); view.alpha = 0f
-        if (SharedPlayback.handoffPending) return
+        if (SharedPlayback.handoffPending || SharedPlayback.fullscreenOwnsPlayer) return
         SharedPlayback.clearPreview()
         player?.run { clearVideoTextureView(tv); stop(); clearMediaItems() }
     }
@@ -83,7 +83,7 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
     }
 
     fun release() {
-        if (SharedPlayback.handoffPending) { player?.clearVideoTextureView(tv); return }
+        if (SharedPlayback.handoffPending || SharedPlayback.fullscreenOwnsPlayer) { player?.clearVideoTextureView(tv); return }
         stop()
     }
 
