@@ -8,10 +8,13 @@ import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.text.TextUtils
+import android.text.TextWatcher
+import android.text.Editable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -22,6 +25,7 @@ import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
@@ -43,6 +47,11 @@ class ScheduleActivity : Activity() {
     private lateinit var days: LinearLayout
     private lateinit var empty: TextView
     private lateinit var adapter: ScheduleAdapter
+    private lateinit var selectedList: RecyclerView
+    private lateinit var searchList: RecyclerView
+    private val searchAdapter = GlobalScheduleAdapter()
+    private var searchJob: Job? = null
+    private var searchQuery = ""
     private var all: List<Program> = emptyList()
     private val jioToday = MutableStateFlow<List<Program>?>(null)
     private var selectedDay = 0L
@@ -63,7 +72,17 @@ class ScheduleActivity : Activity() {
         empty = mobileText("No schedule available for ${intent.getStringExtra("display_name") ?: channel.name}", 14, N.MUTED).apply {
             gravity = Gravity.CENTER; visibility = View.GONE; setPadding(dp(16), dp(30), dp(16), dp(30))
         }
-        val list = RecyclerView(this).apply { layoutManager = LinearLayoutManager(context); adapter = this@ScheduleActivity.adapter; itemAnimator = null }
+        selectedList = RecyclerView(this).apply { layoutManager = LinearLayoutManager(context); adapter = this@ScheduleActivity.adapter; itemAnimator = null }
+        searchList = RecyclerView(this).apply { layoutManager = LinearLayoutManager(context); adapter = searchAdapter; itemAnimator = null; visibility = View.GONE }
+        val search = EditText(this).apply {
+            hint = "Search shows across channels"; setSingleLine(); setTextColor(Color.WHITE); setHintTextColor(N.MUTED)
+            textSize = 14f; setPadding(dp(12), 0, dp(12), 0); background = rr(N.SURFACE, dp(12))
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { updateSearch(s?.toString().orEmpty()) }
+                override fun afterTextChanged(s: Editable?) = Unit
+            })
+        }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK)
             addView(header(), LinearLayout.LayoutParams(-1, dp(54)))
@@ -77,11 +96,12 @@ class ScheduleActivity : Activity() {
                     gravity = Gravity.CENTER; setPadding(dp(8), dp(8), dp(8), dp(8)); background = rr(N.SURFACE, dp(16)); setOnClickListener { finish() }
                 })
             }, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), dp(12), dp(12), 0) })
+            addView(search, LinearLayout.LayoutParams(-1, dp(44)).apply { setMargins(dp(12), dp(8), dp(12), 0) })
             addView(HorizontalScrollView(context).apply {
                 isHorizontalScrollBarEnabled = false; addView(days)
             }, LinearLayout.LayoutParams(-1, dp(56)).apply { setMargins(dp(12), dp(4), dp(12), 0) })
             addView(FrameLayout(context).apply {
-                addView(list, FrameLayout.LayoutParams(-1, -1)); addView(empty, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+                addView(selectedList, FrameLayout.LayoutParams(-1, -1)); addView(searchList, FrameLayout.LayoutParams(-1, -1)); addView(empty, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
             }, LinearLayout.LayoutParams(-1, 0, 1f).apply { setMargins(dp(12), 0, dp(12), 0) })
         })
         observeSchedule()
@@ -103,8 +123,7 @@ class ScheduleActivity : Activity() {
         addView(LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), 0, dp(10), 0)
             val entries = listOf("Home" to HomeActivity::class.java, "Jio TV" to LiveTvActivity::class.java,
-                "Free TV" to FreeTvActivity::class.java, "HD" to HdTvActivity::class.java,
-                "Guide" to GuideActivity::class.java, "Favourites" to FavoritesActivity::class.java, "Schedule" to ScheduleActivity::class.java)
+                "TV" to FreeTvActivity::class.java, "Favourites" to FavoritesActivity::class.java, "Schedule" to ScheduleActivity::class.java)
             entries.forEach { (label, target) ->
                 addView(mobileText(label, 12, if (label == "Schedule") Color.WHITE else N.TEXT2, true).apply {
                     gravity = Gravity.CENTER; setPadding(dp(12), 0, dp(12), 0); background = rr(if (label == "Schedule") N.SEL else N.SURFACE2, dp(14))
@@ -154,7 +173,59 @@ class ScheduleActivity : Activity() {
         val end = Calendar.getInstance().apply { timeInMillis = selectedDay; add(Calendar.DAY_OF_YEAR, 1) }.timeInMillis
         val shown = all.filter { it.start < end && it.end > selectedDay }.sortedBy { it.start }
         adapter.items = shown; adapter.notifyDataSetChanged()
-        empty.visibility = if (shown.isEmpty()) View.VISIBLE else View.GONE
+        if (searchQuery.isBlank()) empty.visibility = if (shown.isEmpty()) View.VISIBLE else View.GONE
+    }
+
+    private fun updateSearch(value: String) {
+        searchQuery = value.trim(); searchJob?.cancel()
+        selectedList.visibility = if (searchQuery.isEmpty()) View.VISIBLE else View.GONE
+        searchList.visibility = if (searchQuery.isEmpty()) View.GONE else View.VISIBLE
+        if (searchQuery.isEmpty()) {
+            empty.text = "No schedule available for ${intent.getStringExtra("display_name") ?: channel.name}"
+            render(); return
+        }
+        empty.text = "No matching shows"
+        searchAdapter.items = emptyList(); searchAdapter.notifyDataSetChanged(); empty.visibility = View.GONE
+        val query = searchQuery
+        searchJob = scope.launch {
+            try {
+                val dao = withContext(Dispatchers.IO) { XmltvDatabase.get(applicationContext).programmes() }
+                dao.searchTitles(query).collect { entries ->
+                    if (query != searchQuery) return@collect
+                    val byId = (Catalog.all + Free.shown).associateBy { it.id }
+                    searchAdapter.items = entries.mapNotNull { entry -> byId[entry.channelId]?.let { ch -> ch to entry } }
+                    searchAdapter.notifyDataSetChanged()
+                    empty.visibility = if (searchAdapter.items.isEmpty()) View.VISIBLE else View.GONE
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { if (query == searchQuery) empty.visibility = View.VISIBLE }
+        }
+    }
+
+    private inner class GlobalScheduleAdapter : RecyclerView.Adapter<GlobalScheduleAdapter.Holder>() {
+        var items: List<Pair<Channel, XmltvEntry>> = emptyList()
+        inner class Holder(val row: LinearLayout, val title: TextView, val info: TextView) : RecyclerView.ViewHolder(row)
+        override fun getItemCount() = items.size
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
+            val title = mobileText("", 15, Color.WHITE, true)
+            val info = mobileText("", 12, N.MUTED)
+            val row = LinearLayout(this@ScheduleActivity).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(12), dp(12), dp(12)); background = rr(N.SURFACE, dp(12))
+                layoutParams = RecyclerView.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }
+                addView(title); addView(info, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+            }
+            return Holder(row, title, info)
+        }
+        override fun onBindViewHolder(h: Holder, position: Int) {
+            val (ch, show) = items[position]
+            val time = DateFormat.getTimeInstance(DateFormat.SHORT)
+            h.title.text = show.title
+            h.info.text = "${Catalog.label(ch)} · ${time.format(show.startTimeMs)} – ${time.format(show.stopTimeMs)}"
+            h.row.setOnClickListener {
+                val ids = (listOf(ch.id) + (Catalog.playableChannels() + Catalog.freeChannels()).map { it.id }).distinct().toLongArray()
+                startActivity(Intent(this@ScheduleActivity, PlayerActivity::class.java).putExtra("id", ch.id).putExtra("ids", ids))
+            }
+        }
     }
 
     private fun dayStart(time: Long) = Calendar.getInstance().apply {

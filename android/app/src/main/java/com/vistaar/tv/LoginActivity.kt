@@ -326,6 +326,7 @@ class LoginActivity : Activity() {
             runOnUiThread {
                 if (err == Api.DEVICE_LIMIT) { step = Step.LIMIT; error = ""; otp = "" }
                 else if (err != null) { step = Step.OTP; error = readable(err); otp = "" } else { step = Step.DONE; ui.removeCallbacks(tick) }
+                if (step == Step.DONE && intent.getBooleanExtra("return_to_jio", false)) { completeJioSignIn(); return@runOnUiThread }
                 render(); if (step == Step.DONE) startBtn.requestFocus() else if (step == Step.LIMIT) limitBtn.requestFocus() else key5.requestFocus()
             }
         }.start()
@@ -339,6 +340,7 @@ class LoginActivity : Activity() {
             runOnUiThread {
                 if (err != null) { error = readable(err); step = Step.LIMIT }
                 else { step = Step.DONE; ui.removeCallbacks(tick) }
+                if (step == Step.DONE && intent.getBooleanExtra("return_to_jio", false)) { completeJioSignIn(); return@runOnUiThread }
                 render(); if (step == Step.DONE) startBtn.requestFocus() else limitBtn.requestFocus()
             }
         }.start()
@@ -425,6 +427,10 @@ class LoginActivity : Activity() {
     override fun onBackPressed() { if (step == Step.EXPIRING) return; if (step == Step.LIMIT) cancelLimit() else if (step == Step.OTP) changeNumber() else if (adding) finish() else confirmExit() }
 
     override fun onDestroy() { super.onDestroy(); ui.removeCallbacksAndMessages(null) }
+
+    private fun completeJioSignIn() {
+        Store.freeOnly = false; Catalog.reset(); setResult(RESULT_OK); finish()
+    }
 
     private fun openHome() {
         if (Store.loggedIn) { Store.freeOnly = false; Catalog.reset() } // check the channels again for this sign-in
