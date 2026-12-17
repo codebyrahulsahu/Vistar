@@ -66,10 +66,20 @@ internal class MobileGuide(private val activity: Activity) {
             val ch = channels[position]; val requestDay = day
             holder.channelId = ch.id; holder.loadedDay = requestDay
             val row = holder.row; row.removeAllViews()
-            row.addView(activity.mobileText("${Catalog.numberOf(ch.id)}  ·  ${Catalog.label(ch)}", 14, Color.WHITE, true).apply {
+            val channelLine = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL }
+            channelLine.addView(activity.mobileText("${Catalog.numberOf(ch.id)}  ·  ${Catalog.label(ch)}", 14, Color.WHITE, true).apply {
                 maxLines = 1; ellipsize = TextUtils.TruncateAt.END
                 setOnClickListener { open(ch, null) }
-            }, LinearLayout.LayoutParams(-1, dp(30)))
+            }, LinearLayout.LayoutParams(0, dp(40), 1f))
+            val channelBell = android.widget.ImageView(activity).apply {
+                setImageResource(R.drawable.ic_reminder); setColorFilter(N.MUTED); setPadding(dp(10), dp(10), dp(10), dp(10))
+                contentDescription = "Remind me about the next programme on ${Catalog.label(ch)}"
+                setOnClickListener {
+                    ReminderUi.chooseNext(activity, ch)
+                }
+            }
+            channelLine.addView(channelBell, LinearLayout.LayoutParams(dp(40), dp(40)))
+            row.addView(channelLine, LinearLayout.LayoutParams(-1, dp(40)))
             val programs = LinearLayout(activity).apply { gravity = Gravity.CENTER_VERTICAL }
             row.addView(HorizontalScrollView(activity).apply { isHorizontalScrollBarEnabled = false; addView(programs) }, LinearLayout.LayoutParams(-1, -2))
             programs.addView(activity.mobileText("Loading guide…", 12, N.MUTED))
@@ -81,7 +91,17 @@ internal class MobileGuide(private val activity: Activity) {
                     programs.addView(LinearLayout(activity).apply {
                         orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(7), dp(10), dp(7))
                         background = rr(N.SURFACE2, dp(8), N.HAIR, dp(1))
-                        addView(activity.mobileText(program.title, 13, Color.WHITE, true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
+                        addView(LinearLayout(activity).apply {
+                            gravity = Gravity.CENTER_VERTICAL
+                            addView(activity.mobileText(program.title, 13, Color.WHITE, true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, -2, 1f))
+                            if (program.start > System.currentTimeMillis()) addView(android.widget.ImageView(activity).apply {
+                                setImageResource(R.drawable.ic_reminder)
+                                setColorFilter(if (ShowReminders.contains(activity, ch.id, program.start)) Color.WHITE else N.MUTED)
+                                contentDescription = "Remind me about ${program.title}"
+                                setPadding(dp(7), dp(7), dp(7), dp(7))
+                                setOnClickListener { ReminderUi.choose(activity, ch.id, Catalog.label(ch), program) { adapter.notifyDataSetChanged() } }
+                            }, LinearLayout.LayoutParams(dp(36), dp(36)))
+                        }, LinearLayout.LayoutParams(-1, 0, 1f))
                         addView(activity.mobileText("${fmt(program.start)} – ${fmt(program.end)}", 11, N.MUTED))
                         setOnClickListener { open(ch, program) }
                     }, LinearLayout.LayoutParams(dp(180), dp(72)).apply { marginEnd = dp(6) })

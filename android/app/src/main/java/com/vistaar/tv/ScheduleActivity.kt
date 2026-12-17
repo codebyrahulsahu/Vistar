@@ -80,8 +80,6 @@ class ScheduleActivity : Activity() {
     private var all: List<Program> = emptyList()
     private val jioToday = MutableStateFlow<List<Program>?>(null)
     private var selectedDay = 0L
-    private var pending: Program? = null
-    private val permissionCode = 821
     private fun dp(n: Int) = mobileDp(n)
 
     override fun onCreate(state: Bundle?) {
@@ -305,22 +303,7 @@ class ScheduleActivity : Activity() {
     }.timeInMillis
 
     private fun toggleReminder(show: Program) {
-        if (ShowReminders.contains(this, channel.id, show.start)) { ShowReminders.cancel(this, channel.id, show.start); adapter.notifyDataSetChanged(); return }
-        if (reminderFireAt(show.start, System.currentTimeMillis()) == null) { Toast.makeText(this, "Too late to set a five-minute reminder", Toast.LENGTH_SHORT).show(); return }
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            pending = show; requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), permissionCode)
-        } else saveReminder(show)
-    }
-    private fun saveReminder(show: Program) {
-        if (!ShowReminders.schedule(this, channel.id, Catalog.label(channel), show)) Toast.makeText(this, "Could not set reminder", Toast.LENGTH_SHORT).show()
-        adapter.notifyDataSetChanged()
-    }
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == permissionCode) {
-            val show = pending; pending = null
-            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED && show != null && all.any { it.start == show.start && it.title == show.title }) saveReminder(show)
-        }
+        ReminderUi.choose(this, channel.id, Catalog.label(channel), show) { adapter.notifyDataSetChanged() }
     }
     override fun onSaveInstanceState(state: Bundle) { state.putLong("day", selectedDay); super.onSaveInstanceState(state) }
     override fun onPause() { cancelRemoteSearch(); super.onPause() }

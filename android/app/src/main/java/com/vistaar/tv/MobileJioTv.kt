@@ -276,28 +276,31 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
         }
     }
     private inner class ChannelAdapter : RecyclerView.Adapter<ChannelAdapter.Holder>() {
-        inner class Holder(val row: LinearLayout, val num: TextView, val logo: LogoBox, val name: TextView, val programme: TextView, val progress: android.widget.ProgressBar) : RecyclerView.ViewHolder(row) { var job: Job? = null }
+        inner class Holder(val row: LinearLayout, val num: TextView, val logo: LogoBox, val name: TextView, val programme: TextView, val progress: android.widget.ProgressBar, val bell: android.widget.ImageView) : RecyclerView.ViewHolder(row) { var job: Job? = null }
         override fun getItemCount() = filtered.size
         override fun onCreateViewHolder(parent: ViewGroup, type: Int): Holder {
             val num = text("", 11, N.MUTED); val logo = LogoBox(activity, 34, 8, N.SURFACE)
             val name = text("", 12, Color.WHITE, true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
             val programme = text("", 10, N.MUTED).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
             val progress = android.widget.ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; progressTintList = android.content.res.ColorStateList.valueOf(N.LIVE) }
+            val bell = android.widget.ImageView(activity).apply { setImageResource(R.drawable.ic_reminder); setColorFilter(N.MUTED); setPadding(dp(7), dp(7), dp(7), dp(7)); contentDescription = "Remind me" }
             val row = LinearLayout(activity).apply {
                 gravity = Gravity.CENTER_VERTICAL; setPadding(dp(7), dp(5), dp(7), dp(5)); minimumHeight = dp(58)
                 layoutParams = RecyclerView.LayoutParams(-1, -2).apply { bottomMargin = dp(5) }
                 addView(num, LinearLayout.LayoutParams(dp(26), -2)); addView(logo, LinearLayout.LayoutParams(dp(34), dp(34)))
                 addView(LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; addView(name); addView(programme); addView(progress, LinearLayout.LayoutParams(-1, dp(2)).apply { topMargin = dp(3) }) },
                     LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(4) })
+                addView(bell, LinearLayout.LayoutParams(dp(34), dp(34)))
                 addView(text("LIVE", 8, Color.WHITE, true).apply { setPadding(dp(3), dp(2), dp(3), dp(2)); background = rr(N.LIVE, dp(4)) }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(2) })
             }
-            return Holder(row, num, logo, name, programme, progress)
+            return Holder(row, num, logo, name, programme, progress, bell)
         }
         override fun onBindViewHolder(h: Holder, pos: Int) {
             h.job?.cancel(); val ch = filtered[pos]
             h.num.text = Catalog.numberOf(ch.id).toString(); h.logo.bindCached(ch); h.name.text = Catalog.label(ch); h.programme.text = listOfNotNull(langName(ch.lang), if (ch.hd) "HD" else null).joinToString(" · "); h.progress.progress = 0
             h.row.background = rr(if (ch.id == selectedId) N.SEL else N.SURFACE2, dp(10), N.HAIR, dp(1))
             h.row.setOnClickListener { select(ch.id, immediate = true) }
+            h.bell.contentDescription = "Remind me about ${Catalog.label(ch)}"; h.bell.setOnClickListener { ReminderUi.chooseNext(activity, ch) }
             h.job = scope.launch {
                 try {
                     val dao = withContext(Dispatchers.IO) { XmltvDatabase.get(activity).programmes() }
