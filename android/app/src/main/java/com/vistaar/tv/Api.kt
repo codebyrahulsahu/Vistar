@@ -15,7 +15,9 @@ import java.util.concurrent.TimeUnit
 data class Channel(val id: Long, val name: String, val order: Int, val lang: Int, val hd: Boolean, val logo: String,
                    val url: String = "", val ua: String = "", val ref: String = "", val cat: Int = 0,
                    /** Jio marks channels outside the base pack (`is_premium`); shown with a crown. */
-                   val premium: Boolean = false)
+                   val premium: Boolean = false,
+                   /** Playlist tvg-id, retained separately from the app's stable channel id for XMLTV matching. */
+                   val tvgId: String = "")
 
 /** Genre ids as used by JioTV's channel list (`channelCategoryId`); names from public knowledge, checked against sample channels. */
 val GENRES = mapOf(5 to "Entertainment", 6 to "Movies", 12 to "News", 13 to "Music", 7 to "Kids", 8 to "Sports", 15 to "Devotional",
