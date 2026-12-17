@@ -9,9 +9,12 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Rational
 import android.animation.ValueAnimator
-import android.graphics.Rect
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Bitmap
+import android.graphics.Rect
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.TransitionDrawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
@@ -102,11 +105,11 @@ class PlayerActivity : Activity() {
     private var browseExpanded = true
     private var browseAnimation: ValueAnimator? = null
     private var previewScreenResumed = false
-    private var browsePreview: PreviewPlayer? = null
-    private data class BrowseCard(val channel: Channel, val thumbnail: FrameLayout)
+    private data class BrowseCard(val channel: Channel, val thumbnail: FrameLayout, val image: ImageView, var bitmap: Bitmap? = null)
     private val browseCards = mutableListOf<BrowseCard>()
     private var browseMatches: List<Channel> = emptyList()
-    private val selectBrowsePreview = Runnable { startBrowsePreview() }
+    private var browseSnapshots: BrowseSnapshots? = null
+    private var thumbnailReadyGeneration = -1
     private lateinit var audioShortcut: View
     private var qualityPopup: android.widget.PopupWindow? = null
     private val phone get() = resources.configuration.smallestScreenWidthDp < 600
@@ -197,6 +200,7 @@ class PlayerActivity : Activity() {
             playWhenReady = true
             addListener(object : Player.Listener {
                 override fun onPlayerError(e: PlaybackException) {
+                    thumbnailReadyGeneration = -1; browseSnapshots?.pause()
                     resolvingLive = false
                     hideBuffering(true)
                     val http = e.cause as? HttpDataSource.InvalidResponseCodeException
@@ -215,7 +219,10 @@ class PlayerActivity : Activity() {
                 override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                     if (tracks.groups.any { group -> (0 until group.length).any { group.getTrackFormat(it).drmInitData != null } }) stopVideoRecording()
                     updateLabels(); applySavedAudio(); if (audioStatus() != "NO_AUDIO_TRACK") noAudio.visibility = View.GONE }
-                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { updateTouchControls(); updateBuffering(); if (playWhenReady) scheduleBrowsePreview() else stopBrowsePreview() }
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { updateTouchControls(); updateBuffering(); syncBrowseSnapshots() }
+                override fun onRenderedFirstFrame() {
+                    if (resolvedGeneration == gen && replay == null) { thumbnailReadyGeneration = gen; syncBrowseSnapshots() }
+                }
                 override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
                     if (pendingResume == C.TIME_UNSET || resolvedGeneration != gen || timeline.isEmpty || !this@PlayerActivity.player.isCurrentMediaItemLive) return
                     val w = timeline.getWindow(this@PlayerActivity.player.currentMediaItemIndex, androidx.media3.common.Timeline.Window())
@@ -460,10 +467,9 @@ class PlayerActivity : Activity() {
             })
         }
         portraitDetails.setOnScrollChangeListener { _, _, _, _, _ ->
-            stopBrowsePreview()
             if (browseExpanded && browseCards.size < browseMatches.size &&
                 portraitDetails.scrollY + portraitDetails.height >= portraitDetails.getChildAt(0).height - dp(300)) appendBrowseCards()
-            scheduleBrowsePreview()
+            updateVisibleBrowseSnapshots()
         }
         refreshBrowseChannels()
         return LinearLayout(this).apply {
@@ -484,7 +490,6 @@ class PlayerActivity : Activity() {
 
     private fun refreshBrowseChannels() {
         if (!::browseChannelList.isInitialized) return
-        stopBrowsePreview()
         browseAnimation?.cancel(); browseAnimation = null
         browseChannelList.layoutParams = browseChannelList.layoutParams.apply { height = ViewGroup.LayoutParams.WRAP_CONTENT }
         browseChannelList.visibility = if (browseExpanded) View.VISIBLE else View.GONE
@@ -492,12 +497,13 @@ class PlayerActivity : Activity() {
         browseChannelList.removeAllViews(); browseCards.clear()
         browseMatches = browseChannels(channels, channels[index], Free.cats, GENRES)
         appendBrowseCards()
-        browseChannelList.post { scheduleBrowsePreview() }
+        browseChannelList.post { updateVisibleBrowseSnapshots() }
     }
 
     private fun appendBrowseCards() {
         browseMatches.drop(browseCards.size).take(12).forEach { ch ->
             val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; isFocusable = true }
+            val image = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
             val thumbnail = object : FrameLayout(this) {
                 override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                     val width = View.MeasureSpec.getSize(widthMeasureSpec)
@@ -507,6 +513,7 @@ class PlayerActivity : Activity() {
                 background = rr(0xFF17191D.toInt(), dp(14)); clipRound(dp(14))
                 addView(LogoBox(context, 120, 0, 0xFF17191D.toInt()).apply { bind(ch) },
                     FrameLayout.LayoutParams(dp(150), dp(100), Gravity.CENTER))
+                addView(image, FrameLayout.LayoutParams(-1, -1))
                 addView(mobileText("● LIVE", 10, Color.WHITE, true).apply {
                     gravity = Gravity.CENTER; setPadding(dp(8), dp(4), dp(8), dp(4)); background = rr(N.LIVE, dp(6))
                 }, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(10), dp(10)) })
@@ -524,12 +531,12 @@ class PlayerActivity : Activity() {
                 }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(12) })
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
             card.setOnClickListener {
-                stopBrowsePreview()
                 val target = channels.indexOfFirst { it.id == ch.id }
                 if (target >= 0) { tune(target); updateTouchControls() }
                 portraitDetails.smoothScrollTo(0, 0)
             }
-            browseCards.add(BrowseCard(ch, thumbnail))
+            val browseCard = BrowseCard(ch, thumbnail, image)
+            browseCards.add(browseCard)
             browseChannelList.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(22) })
         }
     }
@@ -537,7 +544,7 @@ class PlayerActivity : Activity() {
     private fun toggleBrowseChannels() {
         if (!::browseChannelList.isInitialized) return
         browseExpanded = !browseExpanded
-        stopBrowsePreview()
+        syncBrowseSnapshots()
         browseAnimation?.cancel()
         browseArrow.animate().rotation(if (browseExpanded) 0f else 180f).setDuration(250).start()
         browseArrow.contentDescription = if (browseExpanded) "Collapse Browse Channels" else "Expand Browse Channels"
@@ -563,51 +570,61 @@ class PlayerActivity : Activity() {
                     list.visibility = if (browseExpanded) View.VISIBLE else View.GONE
                     list.layoutParams = list.layoutParams.apply { height = ViewGroup.LayoutParams.WRAP_CONTENT }
                     list.alpha = if (browseExpanded) 1f else 0f
-                    if (browseExpanded) scheduleBrowsePreview()
+                    if (browseExpanded) { updateVisibleBrowseSnapshots(); syncBrowseSnapshots() }
                 }
             })
             start()
         }
     }
 
-    private fun canPreviewBrowse(): Boolean = ::browseChannelList.isInitialized && browseExpanded &&
-        portraitPlayer && previewScreenResumed && ::player.isInitialized && player.playWhenReady &&
-        !(Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode) && !isFinishing
-
-    private fun stopBrowsePreview() {
-        ui.removeCallbacks(selectBrowsePreview)
-        browsePreview?.let { preview ->
-            preview.release()
-            (preview.view.parent as? ViewGroup)?.removeView(preview.view)
+    private fun updateVisibleBrowseSnapshots() {
+        if (!::browseChannelList.isInitialized) return
+        val snapshots = browseSnapshots ?: BrowseSnapshots(applicationContext) { id, bitmap ->
+            browseCards.filter { it.channel.id == id && it.thumbnail.getGlobalVisibleRect(Rect()) }
+                .forEach { displayBrowseSnapshot(it, bitmap, true) }
+        }.also { browseSnapshots = it }
+        browseCards.forEach { card ->
+            if (browseExpanded && card.thumbnail.getGlobalVisibleRect(Rect())) {
+                val cached = snapshots.cached(card.channel.id)
+                if (cached != null) displayBrowseSnapshot(card, cached, false) else snapshots.loadCached(card.channel.id)
+            } else if (card.bitmap != null) {
+                card.image.animate().cancel(); card.image.setImageDrawable(null); card.bitmap = null
+            }
         }
     }
 
-    private fun scheduleBrowsePreview() {
-        ui.removeCallbacks(selectBrowsePreview)
-        if (canPreviewBrowse()) ui.postDelayed(selectBrowsePreview, 350)
+    private fun displayBrowseSnapshot(card: BrowseCard, bitmap: Bitmap, animate: Boolean) {
+        if (card.bitmap === bitmap) return
+        val previous = card.bitmap
+        card.bitmap = bitmap
+        card.image.animate().cancel()
+        if (animate && previous != null) {
+            card.image.setImageDrawable(TransitionDrawable(arrayOf(BitmapDrawable(resources, previous), BitmapDrawable(resources, bitmap))).apply {
+                isCrossFadeEnabled = true; startTransition(225)
+            })
+        } else {
+            card.image.setImageBitmap(bitmap)
+            if (animate) { card.image.alpha = 0f; card.image.animate().alpha(1f).setDuration(225).start() }
+            else card.image.alpha = 1f
+        }
     }
 
-    private fun startBrowsePreview() {
-        if (!canPreviewBrowse()) return
-        val viewport = Rect()
-        if (!portraitDetails.getGlobalVisibleRect(viewport)) return
-        val center = viewport.centerY()
-        val selected = browseCards.mapNotNull { card ->
-            val rect = Rect()
-            if (!card.thumbnail.getGlobalVisibleRect(rect) || rect.height() < card.thumbnail.height / 2) null
-            else card to kotlin.math.abs(rect.centerY() - center)
-        }.minByOrNull { it.second }?.first ?: return
-        stopBrowsePreview()
-        val preview = browsePreview ?: PreviewPlayer(this, 426, 240, releaseOnError = true).also { browsePreview = it }
-        // Insert behind the LIVE badge; the logo remains visible until the first decoded frame.
-        selected.thumbnail.addView(preview.view, 1, FrameLayout.LayoutParams(-1, -1))
-        preview.show(selected.channel)
+    private fun syncBrowseSnapshots() {
+        val allowed = ::browseChannelList.isInitialized && portraitPlayer && previewScreenResumed &&
+            ::player.isInitialized && player.playWhenReady && thumbnailReadyGeneration == gen && replay == null &&
+            !(Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode) && !isFinishing
+        if (!allowed) { browseSnapshots?.pause(); return }
+        val snapshots = browseSnapshots ?: BrowseSnapshots(applicationContext) { id, bitmap ->
+            browseCards.filter { it.channel.id == id && it.thumbnail.getGlobalVisibleRect(Rect()) }
+                .forEach { displayBrowseSnapshot(it, bitmap, true) }
+        }.also { browseSnapshots = it }
+        snapshots.start(browseMatches, browseExpanded)
     }
 
     private fun updatePhoneLayout() {
         if (!::phoneRoot.isInitialized) return
         val portrait = portraitPlayer
-        if (!portrait) stopBrowsePreview() else scheduleBrowsePreview()
+        syncBrowseSnapshots()
         videoStage.layoutParams = LinearLayout.LayoutParams(-1, if (portrait) -2 else 0, if (portrait) 0f else 1f)
         portraitControls.visibility = if (portrait) View.VISIBLE else View.GONE
         portraitDetails.visibility = if (portrait) View.VISIBLE else View.GONE
@@ -617,6 +634,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun togglePhoneFullscreen() {
+        if (portraitPlayer) browseSnapshots?.pause()
         landscapeFullscreen = portraitPlayer
         requestedOrientation = if (landscapeFullscreen) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
     }
@@ -723,7 +741,7 @@ class PlayerActivity : Activity() {
 
     override fun onPictureInPictureModeChanged(active: Boolean, config: android.content.res.Configuration) {
         super.onPictureInPictureModeChanged(active, config)
-        if (active) { hideBuffering(true); stopBrowsePreview() } else { updateBuffering(); scheduleBrowsePreview() }
+        if (active) { hideBuffering(true); browseSnapshots?.pause() } else { updateBuffering(); syncBrowseSnapshots() }
         showMobileControls(!active, allowUnlock = !active)
         if (active && ::swipeIndicator.isInitialized) { ui.removeCallbacks(dismissSwipe); swipeIndicator.visibility = View.GONE }
         if (active) { ui.removeCallbacks(hide); hud.visibility = View.GONE; panel.visibility = View.GONE; noAudio.visibility = View.GONE }
@@ -1221,7 +1239,8 @@ class PlayerActivity : Activity() {
     }
 
     private fun tune(i: Int, restore: Boolean = true) {
-        stopBrowsePreview()
+        thumbnailReadyGeneration = -1
+        browseSnapshots?.pause()
         hideBuffering(true)
         if (restore) saveLivePosition(true)
         stopVideoRecording()
@@ -1276,6 +1295,7 @@ class PlayerActivity : Activity() {
 
     /** Plays a past programme's catch-up stream on the current channel, instead of resolving what's live. */
     private fun tuneReplay(p: Program) {
+        thumbnailReadyGeneration = -1; browseSnapshots?.pause()
         resolvingLive = false
         hideBuffering(true)
         saveLivePosition(true); pendingResume = C.TIME_UNSET
@@ -1366,11 +1386,11 @@ class PlayerActivity : Activity() {
     override fun onResume() {
         super.onResume()
         previewScreenResumed = true
-        scheduleBrowsePreview()
+        syncBrowseSnapshots()
     }
     override fun onPause() {
         previewScreenResumed = false
-        stopBrowsePreview()
+        browseSnapshots?.pause()
         super.onPause()
     }
     override fun onStop() {
@@ -1389,5 +1409,5 @@ class PlayerActivity : Activity() {
         if (::touchControls.isInitialized) { ui.removeCallbacks(touchTick); ui.post(touchTick) }
         updateBuffering()
     }
-    override fun onDestroy() { stopBrowsePreview(); browsePreview?.close(); browsePreview = null; browseAnimation?.cancel(); hideBuffering(true); super.onDestroy(); prefetcher.shutdownNow(); ui.removeCallbacksAndMessages(null); if (::player.isInitialized) player.release() }
+    override fun onDestroy() { browseSnapshots?.close(); browseSnapshots = null; browseAnimation?.cancel(); hideBuffering(true); super.onDestroy(); prefetcher.shutdownNow(); ui.removeCallbacksAndMessages(null); if (::player.isInitialized) player.release() }
 }
