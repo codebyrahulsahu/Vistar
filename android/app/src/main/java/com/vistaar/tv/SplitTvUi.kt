@@ -34,11 +34,13 @@ internal fun Activity.splitTvNav(current: Class<*>, refresh: (() -> Unit)? = nul
             val active = target == current
             row.addView(mobileText(label, 12, if (active) Color.WHITE else N.TEXT2, true).apply {
                 gravity = Gravity.CENTER; setPadding(mobileDp(14), 0, mobileDp(14), 0); isFocusable = true
+                tag = target.name
                 background = rr(if (active) splitActive else N.SURFACE2, mobileDp(19), if (active) splitActive else N.HAIR, mobileDp(1))
                 if (active) selected = this
                 setOnClickListener { if (!active) switchMobileTab(current, target) }
             }, LinearLayout.LayoutParams(-2, mobileDp(38)).apply { marginEnd = mobileDp(6) })
         }
+        enableTabReorder(row) { }
         addView(row)
         post { selected?.let { scrollTo((it.left - width / 3).coerceAtLeast(0), 0) } }
     }, LinearLayout.LayoutParams(-1, mobileDp(46)))

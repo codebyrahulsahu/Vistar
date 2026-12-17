@@ -324,7 +324,7 @@ class HomeActivity : Activity() {
         skeleton.visibility = if (loading) View.VISIBLE else View.GONE
         hero.visibility = if (loading) View.INVISIBLE else View.VISIBLE
         if (loading) { (listOf(recent, favs) + catRows).forEach { it.box.visibility = View.GONE }; return }
-        val target = (if (phone) heroCh?.let { current -> playable.firstOrNull { it.id == current.id } } else null)
+        val target = (if (phone) heroCh?.let { current -> Catalog.numberedChannels().firstOrNull { it.id == current.id } } else null)
             ?: Catalog.recents().firstOrNull() ?: Catalog.favourites().firstOrNull() ?: categoryRows().firstOrNull()?.second?.firstOrNull() ?: playable.first()
         if (heroCh?.id != target.id) { heroCh = target; bindHero(target) }
         refreshRows()
@@ -361,7 +361,7 @@ class HomeActivity : Activity() {
     private fun homePool() = Catalog.playableChannels().ifEmpty { if (Catalog.scanning) emptyList() else Catalog.freeChannels() }
 
     private fun show(s: Section, title: String, list: List<Channel>) {
-        if (s.rowKey < 0) s.seeAll?.visibility = View.GONE
+        if (s.rowKey < 0) { s.all = list; s.seeAll?.visibility = View.GONE }
         s.title.text = title; s.adapter.submit(list); if (forceRows) s.adapter.notifyDataSetChanged() // stars changed
         s.box.visibility = if (list.isEmpty()) View.GONE else View.VISIBLE
     }

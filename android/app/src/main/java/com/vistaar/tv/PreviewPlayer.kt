@@ -65,17 +65,24 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
     }
     @Volatile private var gen = 0
     private var wait: Runnable? = null
+    private var retry: Runnable? = null
+    private var retryCount = 0
+    private var requestedId: Long? = null
     private var current: Channel? = null
     private var live = 0 // generation of the channel now loaded; the listener outlives single channels
 
     /** Shows [ch] after [DWELL_MS] unless another call comes first. */
     fun show(ch: Channel, immediate: Boolean = false) {
+        if (requestedId != ch.id) { requestedId = ch.id; retryCount = 0 }
         stop()
         val g = gen
         wait = Runnable {
             pool.execute {
                 if (g != gen) return@execute
-                val r = try { Streams.resolve(ch) } catch (_: Exception) { return@execute }
+                val r = try { Streams.resolve(ch) } catch (_: Exception) {
+                    if (releaseOnError) ui.post { scheduleRetry(ch, g) }
+                    return@execute
+                }
                 a.runOnUiThread { if (g == gen && !a.isFinishing) begin(ch, r, g) }
             }
         }.also { ui.postDelayed(it, if (immediate) 0L else DWELL_MS) }
@@ -88,26 +95,46 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
                 np.trackSelectionParameters = np.trackSelectionParameters.buildUpon().setMaxVideoSize(if (previewBeforePlay && fullPlayback) Int.MAX_VALUE else maxWidth, if (previewBeforePlay && fullPlayback) Int.MAX_VALUE else maxHeight).build()
                 np.addListener(object : Player.Listener {
                     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { notifyTransport(if (previewBeforePlay) fullPlayback else playWhenReady) }
-                    override fun onRenderedFirstFrame() { RemoteLog.d("preview ok: ${current?.name}"); if (live == gen) view.animate().alpha(1f).setDuration(200).start() }
+                    override fun onRenderedFirstFrame() { RemoteLog.d("preview ok: ${current?.name}"); if (live == gen) { retryCount = 0; view.animate().alpha(1f).setDuration(200).start() } }
                     override fun onVideoSizeChanged(v: VideoSize) { if (v.height > 0) view.setAspectRatio(v.width * v.pixelWidthHeightRatio / v.height) }
-                    override fun onPlayerError(e: PlaybackException) { RemoteLog.d("preview error ${e.errorCodeName} ${(e.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode ?: ""}: ${current?.name} (${current?.id})"); if (releaseOnError) release() else stop() }
+                    override fun onPlayerError(e: PlaybackException) {
+                        RemoteLog.d("preview error ${e.errorCodeName}: ${current?.name} (${current?.id})")
+                        val ch = current; val generation = live
+                        if (releaseOnError && ch != null && generation == gen) {
+                            view.animate().cancel(); view.alpha = 0f
+                            player?.release(); player = null
+                            scheduleRetry(ch, generation)
+                        } else stop()
+                    }
                 })
             }
         current = ch; live = g; view.setAspectRatio(16f / 9f)
         try {
             p.setMediaSource(Streams.source(ch, r.play, r.cur?.srno ?: 0, forceL3 = true)); p.prepare(); p.playWhenReady = true
-        } catch (_: Exception) { if (releaseOnError) release() else stop() }
+        } catch (_: Exception) {
+            if (releaseOnError) { player?.release(); player = null; scheduleRetry(ch, g) } else stop()
+        }
+    }
+
+    private fun scheduleRetry(ch: Channel, generation: Int) {
+        if (generation != gen || a.isFinishing || a.isDestroyed) return
+        retry?.let { ui.removeCallbacks(it) }
+        val delay = previewRetryDelayMillis(retryCount)
+        retryCount = (retryCount + 1).coerceAtMost(5)
+        retry = Runnable { if (generation == gen && !a.isFinishing && !a.isDestroyed) show(ch, immediate = true) }
+        ui.postDelayed(retry!!, delay)
     }
 
     /** Hides the picture and halts playback but keeps the player for the next channel. */
     fun stop() {
         gen++
         wait?.let { ui.removeCallbacks(it) }; wait = null
+        retry?.let { ui.removeCallbacks(it) }; retry = null
         view.animate().cancel(); view.alpha = 0f
         player?.run { stop(); clearMediaItems() }
     }
 
-    fun release() { stop(); player?.release(); player = null; fullPlayback = false; notifyTransport(false) }
+    fun release() { stop(); player?.release(); player = null; requestedId = null; retryCount = 0; fullPlayback = false; notifyTransport(false) }
 
     fun close() { release(); transportListeners.clear(); pool.shutdownNow() }
 

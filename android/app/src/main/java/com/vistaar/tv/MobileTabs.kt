@@ -14,12 +14,13 @@ import android.widget.LinearLayout
 private const val TAB_FROM = "vistaar.tab.from"
 private const val TAB_BAR_TAG = "vistaar.mobile.tab.bar"
 internal data class MobileTab(val label: String, val target: Class<out Activity>, val icon: Int)
-internal val mobileTabs = listOf(
+private val defaultMobileTabs = listOf(
     MobileTab("Home", HomeActivity::class.java, R.drawable.ic_tab_home),
     MobileTab("Jio TV", LiveTvActivity::class.java, R.drawable.ic_tab_jio),
     MobileTab("TV", FreeTvActivity::class.java, R.drawable.ic_tab_tv),
     MobileTab("Favourites", FavoritesActivity::class.java, R.drawable.ic_star_outline)
 )
+internal val mobileTabs: List<MobileTab> get() = Order.arrange(defaultMobileTabs, "mobile-tabs") { it.target.name }
 
 /** Keep tab activities in the task when possible; no activity animation moves the chrome. */
 internal fun Activity.switchMobileTab(current: Class<*>, target: Class<*>) {
@@ -46,8 +47,8 @@ internal fun Activity.resumeMobileTab(content: View?) {
     }
 }
 
-internal class MobileTabBar(private val activity: Activity, current: Class<*>) : FrameLayout(activity) {
-    private val selected = mobileTabs.indexOfFirst { it.target == current }
+internal class MobileTabBar(private val activity: Activity, private val current: Class<*>) : FrameLayout(activity) {
+    private val selected get() = mobileTabs.indexOfFirst { it.target == current }
     private val indicator = View(activity).apply { background = rr(0xCC006E69.toInt(), activity.mobileDp(14), 0xAA19D6C1.toInt(), activity.mobileDp(1)) }
     private var motion: ValueAnimator? = null
     init {
@@ -61,6 +62,7 @@ internal class MobileTabBar(private val activity: Activity, current: Class<*>) :
                 val active = index == selected
                 addView(LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; contentDescription = tab.label; isSelected = active; isFocusable = true
+                    tag = tab.target.name
                     addView(ImageView(context).apply {
                         setImageResource(tab.icon); setColorFilter(if (active) Color.WHITE else N.MUTED)
                     }, LinearLayout.LayoutParams(activity.mobileDp(24), activity.mobileDp(24)))
@@ -69,7 +71,13 @@ internal class MobileTabBar(private val activity: Activity, current: Class<*>) :
                     setOnClickListener { activity.switchMobileTab(current, tab.target) }
                 }, LinearLayout.LayoutParams(0, -1, 1f))
             }
+            enableTabReorder(this) { updateIndicator() }
         }, LayoutParams(-1, -1))
+    }
+    private fun updateIndicator() {
+        indicator.visibility = if (selected < 0) View.INVISIBLE else View.VISIBLE
+        val available = width - paddingLeft - paddingRight
+        if (available > 0) indicator.animate().translationX((selected * available / mobileTabs.size).toFloat()).setDuration(150).start()
     }
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
