@@ -17,6 +17,8 @@ object SharedPlayback {
     @Volatile private var previewResolved: Streams.Resolved? = null
     @Volatile var handoffPending: Boolean = false
         private set
+    @Volatile var fullscreenOwnsPlayer: Boolean = false
+        private set
 
     @Synchronized
     fun get(context: Context): ExoPlayer {
@@ -56,13 +58,22 @@ object SharedPlayback {
     @Synchronized
     fun abandonHandoff() {
         handoffPending = false
+        fullscreenOwnsPlayer = false
+        previewChannelId = -1L
+        previewResolved = null
+    }
+
+    @Synchronized
+    fun releaseFullscreen() {
+        fullscreenOwnsPlayer = false
+        handoffPending = false
         previewChannelId = -1L
         previewResolved = null
     }
 
     @Synchronized
     fun clearPreview() {
-        if (handoffPending) return
+        if (handoffPending || fullscreenOwnsPlayer) return
         previewChannelId = -1L
         previewResolved = null
     }
