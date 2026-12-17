@@ -93,6 +93,33 @@ class PlayerActivity : Activity() {
     private lateinit var unlockControl: View
     private var controlsLocked = false
     private var touchVisible = true
+    private var interactingWithControls = false
+    private val autoHideMobile = Runnable {
+        if (canAutoHideMobile()) showMobileControls(false)
+    }
+    private fun canAutoHideMobile(): Boolean = phone && ::touchControls.isInitialized && touchVisible &&
+        !controlsLocked && !interactingWithControls && playerScreenStarted && window.decorView.hasWindowFocus() &&
+        ::player.isInitialized && player.playWhenReady && player.playbackState == Player.STATE_READY &&
+        !resolvingLive && !panelOpen && (qualityPopup?.isShowing != true) &&
+        (!::errorCard.isInitialized || !errorShown) &&
+        (Build.VERSION.SDK_INT < 26 || !isInPictureInPictureMode)
+    private fun resetMobileAutoHide() {
+        ui.removeCallbacks(autoHideMobile)
+        if (canAutoHideMobile()) ui.postDelayed(autoHideMobile, 4_000)
+    }
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (phone) {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) { interactingWithControls = true; ui.removeCallbacks(autoHideMobile) }
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) interactingWithControls = false
+        }
+        val handled = super.dispatchTouchEvent(event)
+        if (phone && (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL)) resetMobileAutoHide()
+        return handled
+    }
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) ui.removeCallbacks(autoHideMobile) else resetMobileAutoHide()
+    }
     private lateinit var playPauseButton: TextView
     private lateinit var playPauseIcon: ImageView
     private lateinit var liveBadgeMobile: TextView
@@ -295,7 +322,7 @@ class PlayerActivity : Activity() {
                         resumeRetryNeeded = false; resolvingLive = true; retries = 0
                         updateBuffering(); scheduleReconnect { tune(index, retry = true) }
                     }
-                    updateTouchControls(); updateBuffering(); syncBrowseSnapshots(); updatePipParams()
+                    updateTouchControls(); updateBuffering(); syncBrowseSnapshots(); updatePipParams(); resetMobileAutoHide()
                 }
                 override fun onRenderedFirstFrame() {
                     if (resolvedGeneration == gen && replay == null) { thumbnailReadyGeneration = gen; syncBrowseSnapshots() }
@@ -308,7 +335,7 @@ class PlayerActivity : Activity() {
                 }
                 override fun onPlaybackStateChanged(s: Int) {
                     if (s == Player.STATE_READY && !resolvingLive) { cancelReconnect(); retries = 0 }
-                    updateTouchControls(); updateBuffering(); updatePipParams()
+                    updateTouchControls(); updateBuffering(); updatePipParams(); resetMobileAutoHide()
                     if (s == Player.STATE_READY) { Catalog.clearBad(channels[index].id); ui.removeCallbacks(audioCheck); ui.postDelayed(audioCheck, 3_000) }
                     if (s == Player.STATE_READY && tuneAt != 0L) { RemoteLog.d("first frame ready ${System.currentTimeMillis() - tuneAt} ms after tune"); tuneAt = 0L }
                 }
@@ -503,12 +530,20 @@ class PlayerActivity : Activity() {
         playPauseButton.visibility = View.GONE
         centerControls = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            val buttons = listOf(touchButton("−10s", R.drawable.ic_rewind) { seekBy(-10_000) }, playPause, touchButton("+10s", R.drawable.ic_forward) { seekBy(10_000) })
-            buttons.forEachIndexed { i, v ->
-                val diameter = if (i == 1) 72 else 58
-                v.background = glass(diameter / 2)
-                addView(v, LinearLayout.LayoutParams(dp(diameter), dp(diameter)).apply { if (i > 0) marginStart = dp(12) })
+            fun channelButton(icon: Int, desc: String, direction: Int) = ImageView(context).apply {
+                setImageResource(icon); setColorFilter(Color.WHITE); setPadding(dp(7), dp(7), dp(7), dp(7))
+                background = glass(16); contentDescription = desc; isFocusable = true
+                isEnabled = channels.size > 1; alpha = if (isEnabled) 1f else .4f
+                setOnClickListener { switchAdjacentChannel(direction) }
             }
+            val rewind = touchButton("−10s", R.drawable.ic_rewind) { seekBy(-10_000) }.apply { background = glass(29) }
+            val forward = touchButton("+10s", R.drawable.ic_forward) { seekBy(10_000) }.apply { background = glass(29) }
+            playPause.background = glass(36)
+            addView(rewind, LinearLayout.LayoutParams(dp(58), dp(58)))
+            addView(channelButton(R.drawable.ic_channel_previous, "Previous channel", -1), LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginStart = dp(4) })
+            addView(playPause, LinearLayout.LayoutParams(dp(72), dp(72)).apply { marginStart = dp(4) })
+            addView(channelButton(R.drawable.ic_channel_next, "Next channel", 1), LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginStart = dp(4) })
+            addView(forward, LinearLayout.LayoutParams(dp(58), dp(58)).apply { marginStart = dp(4) })
         }
         val lock = touchButton("Lock", R.drawable.ic_lock) { controlsLocked = true; showMobileControls(false) }
         unlockControl = mobileText("Unlock", 14, bold = true).apply {
@@ -838,6 +873,7 @@ class PlayerActivity : Activity() {
         if (!show) { qualityPopup?.dismiss(); ui.removeCallbacks(dismissSwipe); swipeIndicator.visibility = View.GONE }
         immersive = !portraitPlayer && !show && !controlsLocked && allowUnlock
         applyFullscreen()
+        resetMobileAutoHide()
     }
 
     private fun recordingAllowed(): Boolean = replay == null && !errorShown &&
@@ -1408,6 +1444,7 @@ class PlayerActivity : Activity() {
         val shell = android.widget.ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(content) }
         qualityPopup = android.widget.PopupWindow(shell, dp(238), minOf(dp(50 + 44 * (tracks.size + 4)), anchor.rootView.height - dp(65)).coerceAtLeast(dp(64)), true).apply {
             setBackgroundDrawable(rr(0xEB14171F.toInt(), dp(16), 0x32FFFFFF, dp(1))); elevation = dp(8).toFloat(); isOutsideTouchable = true
+            setOnDismissListener { resetMobileAutoHide() }
             showAsDropDown(anchor, 0, dp(6), Gravity.END)
         }
     }
@@ -1575,7 +1612,7 @@ class PlayerActivity : Activity() {
                     player.setMediaSource(Streams.source(ch, play, cur?.srno ?: 0, persistLive = true))
                     player.prepare()
                     resolvingLive = false
-                    updateBuffering()
+                    updateBuffering(); resetMobileAutoHide()
                     showInfo()
                     prefetch(index + 1); prefetch(index - 1)
                 }
@@ -1640,6 +1677,15 @@ class PlayerActivity : Activity() {
         prefetcher.execute { try { ready[ch.id] = Streams.resolve(ch) } catch (_: Exception) { } }
     }
 
+    private fun switchAdjacentChannel(direction: Int) {
+        val target = adjacentChannelIndex(index, channels.size, direction) ?: return
+        saveLivePosition(true)
+        cancelReconnect(); ++gen
+        player.stop()
+        player.playWhenReady = true
+        tune(target, restore = false)
+    }
+
     /** Zaps to channel index [i]; while watching catch-up, asks first so an accidental press can't lose the viewer's place. */
     private fun zap(i: Int) { if (replay != null) confirmSwitchToLive { tune(i) } else tune(i) }
 
@@ -1698,7 +1744,7 @@ class PlayerActivity : Activity() {
         super.onPause()
     }
     override fun onStop() {
-        playerScreenStarted = false; hideBuffering(true)
+        playerScreenStarted = false; ui.removeCallbacks(autoHideMobile); hideBuffering(true)
         saveLivePosition(true)
         stopVideoRecording()
         super.onStop(); ui.removeCallbacks(touchTick)
@@ -1712,7 +1758,7 @@ class PlayerActivity : Activity() {
         updatePipParams()
         if (::player.isInitialized && resumeAfterBackground) { resumeAfterBackground = false; player.play() }
         if (::touchControls.isInitialized) { ui.removeCallbacks(touchTick); ui.post(touchTick) }
-        updateBuffering()
+        updateBuffering(); resetMobileAutoHide()
     }
     override fun onDestroy() { cancelReconnect(); ++gen; if (pipReceiverRegistered) { unregisterReceiver(pipReceiver); pipReceiverRegistered = false }; if (wasInPip) { ++gen; if (::player.isInitialized) player.pause() }; xmltvScope.cancel(); ui.removeCallbacks(sleepExpiry); networkCallback?.let { runCatching { (getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(it) } }; networkCallback = null; browseSnapshots?.close(); browseSnapshots = null; browseAnimation?.cancel(); hideBuffering(true); super.onDestroy(); prefetcher.shutdownNow(); ui.removeCallbacksAndMessages(null); if (::player.isInitialized) player.release() }
 }
