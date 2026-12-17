@@ -21,13 +21,14 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
     private val tv = TextureView(a).also { view.addView(it) }
     private val ui = Handler(Looper.getMainLooper())
     private val pool = Executors.newSingleThreadExecutor()
-    private var player: ExoPlayer? = null
+    private var player: ExoPlayer? = SharedPlayback.get(a)
     private var muted = true
     fun setMuted(value: Boolean) { muted = value; player?.volume = if (muted) 0f else 1f }
     @Volatile private var gen = 0
     private var wait: Runnable? = null
     private var current: Channel? = null
     private var live = 0 // generation of the channel now loaded; the listener outlives single channels
+    private var previewListenerAttached = false
 
     /** Shows [ch] after [DWELL_MS] unless another call comes first. */
     fun show(ch: Channel) {
@@ -43,17 +44,19 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
     }
 
     private fun begin(ch: Channel, r: Streams.Resolved, g: Int) {
-        val p = player ?: ExoPlayer.Builder(a)
-            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(2_000, 8_000, 500, 1_000).build()).build().also { np ->
-                player = np; np.volume = if (muted) 0f else 1f; np.setVideoTextureView(tv)
-                np.trackSelectionParameters = np.trackSelectionParameters.buildUpon().setMaxVideoSize(maxWidth, maxHeight).build()
-                np.addListener(object : Player.Listener {
-                    override fun onRenderedFirstFrame() { RemoteLog.d("preview ok: ${current?.name}"); if (live == gen) view.animate().alpha(1f).setDuration(200).start() }
-                    override fun onVideoSizeChanged(v: VideoSize) { if (v.height > 0) view.setAspectRatio(v.width * v.pixelWidthHeightRatio / v.height) }
-                    override fun onPlayerError(e: PlaybackException) { RemoteLog.d("preview error ${e.errorCodeName} ${(e.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode ?: ""}: ${current?.name} (${current?.id})"); if (releaseOnError) release() else stop() }
-                })
-            }
-        current = ch; live = g; view.setAspectRatio(16f / 9f)
+        val p = player ?: SharedPlayback.get(a).also { player = it }
+        p.setVideoTextureView(tv)
+        p.volume = if (muted) 0f else 1f
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setMaxVideoSize(maxWidth, maxHeight).build()
+        if (!previewListenerAttached) {
+            p.addListener(object : Player.Listener {
+                override fun onRenderedFirstFrame() { RemoteLog.d("preview ok: ${current?.name}"); if (live == gen) view.animate().alpha(1f).setDuration(200).start() }
+                override fun onVideoSizeChanged(v: VideoSize) { if (v.height > 0) view.setAspectRatio(v.width * v.pixelWidthHeightRatio / v.height) }
+                override fun onPlayerError(e: PlaybackException) { RemoteLog.d("preview error ${e.errorCodeName} ${(e.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode ?: ""}: ${current?.name} (${current?.id})"); if (releaseOnError) release() else stop() }
+            })
+            previewListenerAttached = true
+        }
+        current = ch; live = g; SharedPlayback.publishPreview(ch, r); view.setAspectRatio(16f / 9f)
         try {
             p.setMediaSource(Streams.source(ch, r.play, r.cur?.srno ?: 0, forceL3 = true)); p.prepare(); p.playWhenReady = true
         } catch (_: Exception) { if (releaseOnError) release() else stop() }
@@ -64,10 +67,25 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
         gen++
         wait?.let { ui.removeCallbacks(it) }; wait = null
         view.animate().cancel(); view.alpha = 0f
-        player?.run { stop(); clearMediaItems() }
+        if (SharedPlayback.handoffPending) return
+        SharedPlayback.clearPreview()
+        player?.run { clearVideoTextureView(tv); stop(); clearMediaItems() }
     }
 
-    fun release() { stop(); player?.release(); player = null }
+    /** Keeps the active preview alive while PlayerActivity takes ownership of the same ExoPlayer. */
+    fun handoff(ch: Channel) {
+        val p = player ?: return
+        if (!SharedPlayback.markHandoff(ch.id)) return
+        gen++
+        wait?.let { ui.removeCallbacks(it) }; wait = null
+        view.animate().cancel(); view.alpha = 0f
+        p.clearVideoTextureView(tv)
+    }
+
+    fun release() {
+        if (SharedPlayback.handoffPending) { player?.clearVideoTextureView(tv); return }
+        stop()
+    }
 
     fun close() { release(); pool.shutdownNow() }
 
