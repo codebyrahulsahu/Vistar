@@ -47,8 +47,8 @@ object SharedPlayback {
     @Synchronized
     fun claimPreview(channelId: Long): PreviewHandoff? {
         val resolved = previewResolved
-        val result = if (handoffPending && previewChannelId == channelId && resolved != null &&
-            instance?.currentMediaItem != null) PreviewHandoff(channelId, resolved.cur, resolved.nxt) else null
+        val result = if (handoffPending && previewChannelId == channelId && resolved != null)
+            PreviewHandoff(channelId, resolved.cur, resolved.nxt) else null
         handoffPending = false
         fullscreenOwnsPlayer = result != null
         previewChannelId = -1L
