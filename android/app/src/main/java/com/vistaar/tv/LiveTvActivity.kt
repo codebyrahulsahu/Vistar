@@ -115,6 +115,15 @@ class LiveTvActivity : Activity() {
             }
             addView(mute, FrameLayout.LayoutParams(px(44), px(44), Gravity.TOP or Gravity.END).apply { setMargins(0, px(20), px(20), 0) })
             addView(watchBtn, FrameLayout.LayoutParams(-2, px(60), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = px(20) })
+            val countdown = LoadCountdown(this@LiveTvActivity, onNext = {
+                val current = channels.indexOfFirst { it.id == previewCh?.id }
+                if (current >= 0 && channels.size > 1) {
+                    val next = (current + 1) % channels.size
+                    preview(channels[next]); chList.smoothScrollAndFocus(next)
+                }
+            }, onRetry = { previewCh?.let { pp.show(it, immediate = true) } })
+            addView(countdown, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL or Gravity.END).apply { marginEnd = mobileDp(6) })
+            pp.onLoadChanged { loading -> if (loading) countdown.start() else countdown.cancel() }
         }
         val aside = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

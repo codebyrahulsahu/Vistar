@@ -285,6 +285,8 @@ class PlayerActivity : Activity() {
     private lateinit var phoneRoot: LinearLayout
     private lateinit var videoStage: FrameLayout
     private lateinit var bufferingOverlay: SignalBufferingOverlay
+    private var loadCountdown: LoadCountdown? = null
+    private var waitingForFirstFrame = false
     private var playerScreenStarted = false
     private lateinit var slowStreamPill: TextView
     private val showSlowStream = Runnable {
@@ -426,7 +428,7 @@ class PlayerActivity : Activity() {
                     RemoteLog.e("player error ${e.errorCodeName}: ${e.cause} uri=${http?.dataSpec?.uri?.let { it.host + it.path }}")
                     val replaying = replay
                     if (replaying != null) { // a catch-up stream that "resolved" OK but won't actually play: retry it, then give up on catch-up, not on live
-                        if (retries++ < 2) scheduleReconnect { tuneReplay(replaying) }
+                        if (retries++ < 2) scheduleReconnect { tuneReplay(replaying, retry = true) }
                         else showError("Catch-up unavailable", "${replaying.title} can't be played back right now. Try watching live instead.")
                         return
                     }
@@ -441,6 +443,8 @@ class PlayerActivity : Activity() {
                     if (tracks.groups.any { group -> (0 until group.length).any { group.getTrackFormat(it).drmInitData != null } }) stopVideoRecording()
                     updateLabels(); applySavedAudio(); if (audioStatus() != "NO_AUDIO_TRACK") noAudio.visibility = View.GONE }
                 override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                    if (!playWhenReady) loadCountdown?.cancel()
+                    else if (waitingForFirstFrame && playerScreenStarted && !isInPictureInMode() && loadCountdown?.isActive() == false) loadCountdown?.start()
                     if (!playWhenReady && replay == null && resolvingLive) {
                         cancelReconnect(); ++gen; resolvingLive = false; resumeRetryNeeded = true
                     } else if (playWhenReady && replay == null && ::player.isInitialized && (resumeRetryNeeded || player.playerError != null)) {
@@ -452,7 +456,10 @@ class PlayerActivity : Activity() {
                     resetMobileAutoHide()
                 }
                 override fun onRenderedFirstFrame() {
-                    if (resolvedGeneration == gen && replay == null) { thumbnailReadyGeneration = gen; syncBrowseSnapshots() }
+                    if (resolvedGeneration == gen) {
+                        waitingForFirstFrame = false; loadCountdown?.cancel()
+                        if (replay == null) { thumbnailReadyGeneration = gen; syncBrowseSnapshots() }
+                    }
                 }
                 override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
                     if (pendingResume == C.TIME_UNSET || resolvedGeneration != gen || timeline.isEmpty || !this@PlayerActivity.player.isCurrentMediaItemLive) return
@@ -506,7 +513,10 @@ class PlayerActivity : Activity() {
             })
             if (!phone) addView(noAudio, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, px(54), px(96), 0) })
             addView(errorCard, FrameLayout.LayoutParams(-1, -1))
-            if (!phone) addView(makeNumberHud(), FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(16), dp(16), 0, 0) })
+            if (!phone) {
+                addView(makeNumberHud(), FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(16), dp(16), 0, 0) })
+                loadCountdown = makeLoadCountdown().also { addView(it, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL or Gravity.END).apply { marginEnd = dp(12) }) }
+            }
         })
         if (phone) updatePhoneLayout()
         if (replaySrno >= 0) tuneReplay(Program(replaySrno, intent.getStringExtra("replayTitle") ?: "",
@@ -696,6 +706,15 @@ class PlayerActivity : Activity() {
             setOnClickListener { controlsLocked = false; showMobileControls(true) }
         }
         val goLive = touchButton("Go Live", R.drawable.ic_live) { if (replay != null) tune(index) else if (player.isCurrentMediaItemLive) player.seekToDefaultPosition() }
+        val portraitGoLive = mobileText("GO LIVE", 11, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER; contentDescription = "Jump to live"; background = rr(0xD9000000.toInt(), dp(8))
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+            setOnClickListener { if (replay != null) tune(index) else if (player.isCurrentMediaItemLive) player.seekToDefaultPosition() }
+        }
+        val portraitLiveRow = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            addView(portraitGoLive, FrameLayout.LayoutParams(-2, dp(28), Gravity.CENTER))
+        }
         val fit = touchButton("Fit / Zoom", R.drawable.ic_aspect) { cycleAspect() }
         val fullscreen = touchButton("Fullscreen", R.drawable.ic_fullscreen) { togglePhoneFullscreen() }
         touchControls = LinearLayout(this).apply {
@@ -719,6 +738,7 @@ class PlayerActivity : Activity() {
         }
         touchControlStack = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            addView(portraitLiveRow, LinearLayout.LayoutParams(-1, dp(32)))
             addView(LinearLayout(context).apply {
                 gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), 0, dp(8), 0)
                 addView(mobileSeekTime); addView(mobileSeek, LinearLayout.LayoutParams(0, dp(30), 1f)); addView(mobileSeekEnd)
@@ -727,6 +747,7 @@ class PlayerActivity : Activity() {
         }
         arrangeControls = {
             val portrait = portraitPlayer
+            portraitLiveRow.visibility = if (portrait) View.VISIBLE else View.GONE
             mobileHeader.background = if (portrait) null else glass()
             back.setImageResource(if (portrait) R.drawable.ic_down else R.drawable.ic_left)
             brand.visibility = if (portrait) View.GONE else View.VISIBLE
@@ -742,7 +763,7 @@ class PlayerActivity : Activity() {
                 touchControls.addView(card, LinearLayout.LayoutParams(dp(width), dp(if (portrait) 44 else 60)).apply { marginEnd = dp(gap) })
             }
             addAction(lock, 42, iconOnly = true)
-            addAction(goLive, if (portrait) 42 else 64, iconOnly = portrait)
+            if (!portrait) addAction(goLive, 64)
             addAction(fit, if (portrait) 42 else 64, iconOnly = portrait)
             touchControls.addView(numberPadToggle, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(4) })
             touchControls.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
@@ -799,6 +820,7 @@ class PlayerActivity : Activity() {
             addView(makeNumberHud(), FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(8), dp(54), 0, 0) })
             numberPad = createNumberPad()
             addView(numberPad, FrameLayout.LayoutParams(dp(132), -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(8), dp(60)) })
+            loadCountdown = makeLoadCountdown().also { addView(it, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL or Gravity.END).apply { marginEnd = dp(8) }) }
         }
         portraitControls = FrameLayout(this)
         detailTitle = mobileText("", 23, bold = true)
@@ -1219,6 +1241,7 @@ class PlayerActivity : Activity() {
     override fun onPictureInPictureModeChanged(active: Boolean, config: android.content.res.Configuration) {
         super.onPictureInPictureModeChanged(active, config)
         wasInPip = active
+        if (active) loadCountdown?.cancel() else if (waitingForFirstFrame && playerScreenStarted) loadCountdown?.start()
         if (active) { clearNumberEntry(); hideBuffering(true); browseSnapshots?.pause(); qualityPopup?.dismiss() } else { updateBuffering(); syncBrowseSnapshots() }
         showMobileControls(!active, allowUnlock = !active)
         if (phone && ::phoneRoot.isInitialized) {
@@ -1318,7 +1341,7 @@ class PlayerActivity : Activity() {
             mobileSeekTime.text = seekClock(position)
             mobileSeekEnd.text = if (player.isCurrentMediaItemLive) "LIVE" else if (canSeek) seekClock(duration) else "--:--"
             val behind = if (replay == null && player.isCurrentMediaItemLive) behindLiveWindow(duration, position, canSeek) else null
-            mobileGoLive.visibility = if (behind != null && behind >= 2_000) View.VISIBLE else View.GONE
+            mobileGoLive.visibility = if (!portraitPlayer && behind != null && behind >= 2_000) View.VISIBLE else View.GONE
             if (behind != null && behind >= 2_000) mobileGoLive.text = "GO LIVE (−${behind / 1000}s)"
         }
         val title = replay?.title ?: Catalog.label(channels[index])
@@ -1843,6 +1866,14 @@ class PlayerActivity : Activity() {
         if (past != null) tuneReplay(past) else tune(index, restore = false)
     }
 
+    private fun makeLoadCountdown() = LoadCountdown(this, onNext = {
+        if (!isFinishing && channels.size > 1 && !(Build.VERSION.SDK_INT >= 26 && isInPictureInMode())) switchAdjacentChannel(1)
+    }, onRetry = {
+        if (!isFinishing) { val currentReplay = replay; if (currentReplay == null) tune(index, restore = false) else tuneReplay(currentReplay) }
+    })
+
+    private fun isInPictureInMode() = Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode
+
     private fun tune(i: Int, restore: Boolean = true, retry: Boolean = false) {
         cancelReconnect()
         resumeRetryNeeded = false
@@ -1855,6 +1886,8 @@ class PlayerActivity : Activity() {
         index = (i + channels.size) % channels.size
         refreshBrowseChannels()
         val ch = channels[index]; val g = ++gen
+        resolvedGeneration = -1
+        if (!retry) { waitingForFirstFrame = true; if (!isInPictureInMode()) loadCountdown?.start() }
         SelectedChannel.id = ch.id
         if (!retry) revealActiveBrowseChannel()
         observeXmltv(ch)
@@ -1906,7 +1939,7 @@ class PlayerActivity : Activity() {
     }
 
     /** Plays a past programme's catch-up stream on the current channel, instead of resolving what's live. */
-    private fun tuneReplay(p: Program) {
+    private fun tuneReplay(p: Program, retry: Boolean = false) {
         thumbnailReadyGeneration = -1; browseSnapshots?.pause()
         resolvingLive = false
         hideBuffering(true)
@@ -1914,6 +1947,8 @@ class PlayerActivity : Activity() {
         stopVideoRecording()
         ui.removeCallbacks(audioCheck); noAudio.visibility = View.GONE
         val ch = channels[index]; val g = ++gen
+        resolvedGeneration = -1
+        if (!retry) { waitingForFirstFrame = true; if (!isInPictureInMode()) loadCountdown?.start() }
         if (ch.id != lastId) {
             retries = 0
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO).clearOverridesOfType(C.TRACK_TYPE_AUDIO).build()
@@ -1931,6 +1966,7 @@ class PlayerActivity : Activity() {
                 val r = Streams.resolveCatchup(ch, p)
                 runOnUiThread {
                     if (g != gen) return@runOnUiThread
+                    resolvedGeneration = g
                     player.setMediaSource(Streams.source(ch, r.play, p.srno))
                     player.prepare()
                     updateBuffering()
@@ -2004,6 +2040,7 @@ class PlayerActivity : Activity() {
         clearNumberEntry()
         cancelReconnect()
         leavingForChannels = true
+        waitingForFirstFrame = false; loadCountdown?.cancel()
         updatePipParams()
         saveLivePosition(true)
         ++gen
@@ -2040,7 +2077,7 @@ class PlayerActivity : Activity() {
         super.onPause()
     }
     override fun onStop() {
-        playerScreenStarted = false; clearNumberEntry(); ui.removeCallbacks(autoHideMobile); hideBuffering(true)
+        playerScreenStarted = false; loadCountdown?.cancel(); clearNumberEntry(); ui.removeCallbacks(autoHideMobile); hideBuffering(true)
         saveLivePosition(true)
         stopVideoRecording()
         super.onStop(); ui.removeCallbacks(touchTick)
@@ -2051,6 +2088,7 @@ class PlayerActivity : Activity() {
     override fun onStart() {
         super.onStart()
         playerScreenStarted = true
+        if (waitingForFirstFrame && !isInPictureInMode() && loadCountdown?.isActive() == false) loadCountdown?.start()
         updatePipParams()
         if (::player.isInitialized && resumeAfterBackground) { resumeAfterBackground = false; player.play() }
         if (::touchControls.isInitialized) { ui.removeCallbacks(touchTick); ui.post(touchTick) }

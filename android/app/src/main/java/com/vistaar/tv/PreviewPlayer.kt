@@ -56,6 +56,9 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
     fun controlsCanAutoHide() = fullPlayback && !menuOpen
     fun setMenuOpen(open: Boolean) { menuOpen = open; notifyTransport(fullPlayback) }
     private val transportListeners = mutableListOf<(Boolean) -> Unit>()
+    private val loadListeners = mutableListOf<(Boolean) -> Unit>()
+    fun onLoadChanged(listener: (Boolean) -> Unit) { loadListeners.add(listener) }
+    private fun notifyLoad(loading: Boolean) { loadListeners.toList().forEach { it(loading) } }
     fun onTransportChanged(listener: (Boolean) -> Unit) { transportListeners.add(listener) }
     private fun notifyTransport(playing: Boolean) { transportListeners.toList().forEach { it(playing) } }
     fun setMuted(value: Boolean) { muted = value; player?.volume = if (muted || (previewBeforePlay && !fullPlayback)) 0f else 1f }
@@ -108,9 +111,11 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
     private var live = 0 // generation of the channel now loaded; the listener outlives single channels
 
     /** Shows [ch] after [DWELL_MS] unless another call comes first. */
-    fun show(ch: Channel, immediate: Boolean = false) {
+    fun show(ch: Channel, immediate: Boolean = false) = showInternal(ch, immediate, false)
+    private fun showInternal(ch: Channel, immediate: Boolean, retrying: Boolean) {
         if (requestedId != ch.id) { requestedId = ch.id; retryCount = 0 }
-        stop()
+        stop(preserveLoad = retrying)
+        if (!retrying) notifyLoad(true)
         val g = gen
         wait = Runnable {
             pool.execute {
@@ -132,7 +137,7 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
                 StreamCaptions.apply(np)
                 np.addListener(object : Player.Listener {
                     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { notifyTransport(if (previewBeforePlay) fullPlayback else playWhenReady) }
-                    override fun onRenderedFirstFrame() { RemoteLog.d("preview ok: ${current?.name}"); if (live == gen) { retryCount = 0; view.animate().alpha(1f).setDuration(200).start() } }
+                    override fun onRenderedFirstFrame() { RemoteLog.d("preview ok: ${current?.name}"); if (live == gen) { retryCount = 0; notifyLoad(false); view.animate().alpha(1f).setDuration(200).start() } }
                     override fun onCues(cueGroup: CueGroup) { subtitles.setCues(cueGroup.cues) }
                     override fun onVideoSizeChanged(v: VideoSize) { if (v.height > 0) view.setAspectRatio(v.width * v.pixelWidthHeightRatio / v.height) }
                     override fun onPlayerError(e: PlaybackException) {
@@ -142,7 +147,7 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
                             view.animate().cancel(); view.alpha = 0f
                             player?.release(); player = null
                             scheduleRetry(ch, generation)
-                        } else stop()
+                        } else stop(preserveLoad = true)
                     }
                 })
             }
@@ -150,7 +155,7 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
         try {
             p.setMediaSource(Streams.source(ch, r.play, r.cur?.srno ?: 0, forceL3 = true)); p.prepare(); p.playWhenReady = true
         } catch (_: Exception) {
-            if (releaseOnError) { player?.release(); player = null; scheduleRetry(ch, g) } else stop()
+            if (releaseOnError) { player?.release(); player = null; scheduleRetry(ch, g) } else stop(preserveLoad = true)
         }
     }
 
@@ -159,12 +164,13 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
         retry?.let { ui.removeCallbacks(it) }
         val delay = previewRetryDelayMillis(retryCount)
         retryCount = (retryCount + 1).coerceAtMost(5)
-        retry = Runnable { if (generation == gen && !a.isFinishing && !a.isDestroyed) show(ch, immediate = true) }
+        retry = Runnable { if (generation == gen && !a.isFinishing && !a.isDestroyed) showInternal(ch, immediate = true, retrying = true) }
         ui.postDelayed(retry!!, delay)
     }
 
     /** Hides the picture and halts playback but keeps the player for the next channel. */
-    fun stop() {
+    fun stop(preserveLoad: Boolean = false) {
+        if (!preserveLoad) notifyLoad(false)
         gen++
         wait?.let { ui.removeCallbacks(it) }; wait = null
         retry?.let { ui.removeCallbacks(it) }; retry = null
@@ -174,7 +180,7 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
 
     fun release() { stop(); player?.release(); player = null; requestedId = null; retryCount = 0; fullPlayback = false; controlsLocked = false; notifyTransport(false) }
 
-    fun close() { release(); transportListeners.clear(); pool.shutdownNow() }
+    fun close() { release(); transportListeners.clear(); loadListeners.clear(); pool.shutdownNow() }
 
     private companion object { const val DWELL_MS = 800L }
 }

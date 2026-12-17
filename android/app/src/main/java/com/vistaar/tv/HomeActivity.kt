@@ -73,7 +73,7 @@ class HomeActivity : Activity() {
     private fun stepHomeChannel(direction: Int) {
         val list = homeActiveList.ifEmpty { homePool() }
         val index = list.indexOfFirst { it.id == heroCh?.id }
-        if (index < 0 || list.isEmpty()) return
+        if (index < 0 || list.size < 2) return
         val ch = list[(index + direction + list.size) % list.size]
         Catalog.pushRecent(ch.id); heroCh = ch; bindHero(ch); refreshRows()
     }
