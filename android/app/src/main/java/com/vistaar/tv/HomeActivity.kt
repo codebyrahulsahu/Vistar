@@ -5,8 +5,11 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.OrientationEventListener
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -24,6 +27,7 @@ class HomeActivity : Activity() {
         // an instance field: Section itself can't survive that (its Views die with the Activity), so a plain Int row
         // key stands in for it -- RECENT, FAVS, or the genre key (GENRES) of a category row -- so Back can prefer the
         // row the channel was actually opened from instead of landing on "Recently watched" just because it's first.
+        private const val HOME_FULLSCREEN = 876
         private const val RECENT = -1
         private const val FAVS = -2
         private var lastPlayedId: Long? = null
@@ -56,6 +60,37 @@ class HomeActivity : Activity() {
     private lateinit var column: LinearLayout
     private lateinit var newCatRow: () -> Section
     private var heroCh: Channel? = null
+    private val homePlayerLazy = lazy { HomeInlinePlayer(this) { openHomeFullscreen() } }
+    private val homePlayer by homePlayerLazy
+    private var homeForeground = false
+    private var homeRotationArmed = false
+    private var homeFullscreenOpen = false
+    private var homeProgram: Program? = null
+    private val homeUi = Handler(Looper.getMainLooper())
+    private val homeProgressTick = object : Runnable {
+        override fun run() {
+            if (!homeForeground) return
+            homeProgram?.let { show ->
+                val now = System.currentTimeMillis()
+                if (now in show.start until show.end) {
+                    val fraction = (now - show.start).toFloat() / (show.end - show.start).coerceAtLeast(1)
+                    homePlayer.setProgress(fraction); heroBar.progress = fraction
+                    heroUntil.text = "Until ${fmt(show.end)}  ·  ${((show.end - now) / 60_000).coerceAtLeast(0)} min left"
+                }
+            }
+            homeUi.postDelayed(this, 30_000)
+        }
+    }
+    private val homeOrientation by lazy {
+        object : OrientationEventListener(this) {
+            override fun onOrientationChanged(orientation: Int) {
+                if (isPhysicalPortrait(orientation)) homeRotationArmed = true
+                else if (isPhysicalLandscape(orientation) && homeRotationArmed && homeForeground && !homeFullscreenOpen && homePlayer.isPlaying()) {
+                    homeRotationArmed = false; openHomeFullscreen()
+                }
+            }
+        }
+    }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -166,6 +201,9 @@ class HomeActivity : Activity() {
         fun dp(value: Int) = mobileDp(value)
         val mobileBar = if (phone) mobileNav(HomeActivity::class.java) { Catalog.start(true); refresh() } else null
         if (phone) {
+            hero.addView(homePlayer.view, 0, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+            heroDesc.maxLines = 2
+            heroLogo.layoutParams = (heroLogo.layoutParams as LinearLayout.LayoutParams).apply { width = dp(28); height = dp(28) }
             column.setPadding(0, dp(14), 0, dp(28))
             heroName.textSize = 14f; heroNum.textSize = 12f; heroUntil.textSize = 13f
             heroTitle.layoutParams.width = ViewGroup.LayoutParams.MATCH_PARENT
@@ -214,12 +252,41 @@ class HomeActivity : Activity() {
         Catalog.onChange = { refresh() }
         Catalog.start(false)
         refresh()
+        if (phone) {
+            homeForeground = true; homeFullscreenOpen = false; homePlayer.resume()
+            homeUi.removeCallbacks(homeProgressTick); homeUi.post(homeProgressTick)
+            if (homeOrientation.canDetectOrientation()) homeOrientation.enable()
+        }
         val pending = lastPlayedId; val pendingRow = lastPlayedRow; lastPlayedId = null; lastPlayedRow = null
         if (!fromTab && (pending == null || !focusChannel(pending, pendingRow))) watchBtn.requestFocus()
         if (phone) resumeMobileTab(scroll)
     }
 
-    override fun onPause() { super.onPause(); Catalog.onChange = null }
+    override fun onPause() {
+        homeForeground = false; homeUi.removeCallbacks(homeProgressTick)
+        if (homePlayerLazy.isInitialized()) homePlayer.pause()
+        if (phone) homeOrientation.disable()
+        super.onPause(); Catalog.onChange = null
+    }
+    override fun onDestroy() { if (homePlayerLazy.isInitialized()) homePlayer.close(); super.onDestroy() }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == HOME_FULLSCREEN && data?.hasExtra("id") == true) {
+            val id = data.getLongExtra("id", 0L)
+            (Catalog.all + Catalog.freeChannels()).firstOrNull { it.id == id }?.let { heroCh = it; bindHero(it) }
+        }
+    }
+
+    private fun openHomeFullscreen() {
+        val ch = heroCh ?: return
+        if (homeFullscreenOpen) return
+        homeFullscreenOpen = true; homeRotationArmed = false
+        val ids = (listOf(ch.id) + (Catalog.playableChannels() + Catalog.freeChannels()).map { it.id }).distinct().toLongArray()
+        startActivityForResult(Intent(this, PlayerActivity::class.java).putExtra("id", ch.id).putExtra("ids", ids)
+            .putExtra("fullscreen", true).putExtra("inline_origin", true).putExtra("home_rotation", true), HOME_FULLSCREEN)
+    }
 
     override fun onNewIntent(i: Intent?) {
         super.onNewIntent(i)
@@ -233,9 +300,13 @@ class HomeActivity : Activity() {
     private fun goLogin() { startActivity(Intent(this, SplashActivity::class.java)); finish() }
 
     private fun play(ch: Channel, from: Section? = null) {
-        lastPlayedId = ch.id
-        lastPlayedRow = from?.rowKey
-        startActivity(Intent(this, PlayerActivity::class.java).putExtra("id", ch.id))
+        if (phone) {
+            Catalog.pushRecent(ch.id); heroCh = ch; bindHero(ch); refreshRows()
+            scroll.smoothScrollTo(0, 0)
+        } else {
+            lastPlayedId = ch.id; lastPlayedRow = from?.rowKey
+            startActivity(Intent(this, PlayerActivity::class.java).putExtra("id", ch.id))
+        }
     }
 
     /** Refocuses the row tile for channel [id], preferring the row keyed [preferredRow] (its own channel may also be in
@@ -262,7 +333,8 @@ class HomeActivity : Activity() {
         skeleton.visibility = if (loading) View.VISIBLE else View.GONE
         hero.visibility = if (loading) View.INVISIBLE else View.VISIBLE
         if (loading) { (listOf(recent, favs) + catRows).forEach { it.box.visibility = View.GONE }; return }
-        val target = Catalog.recents().firstOrNull() ?: Catalog.favourites().firstOrNull() ?: categoryRows().firstOrNull()?.second?.firstOrNull() ?: playable.first()
+        val target = (if (phone) heroCh?.let { current -> playable.firstOrNull { it.id == current.id } } else null)
+            ?: Catalog.recents().firstOrNull() ?: Catalog.favourites().firstOrNull() ?: categoryRows().firstOrNull()?.second?.firstOrNull() ?: playable.first()
         if (heroCh?.id != target.id) { heroCh = target; bindHero(target) }
         refreshRows()
     }
@@ -311,8 +383,9 @@ class HomeActivity : Activity() {
     }
 
     private fun bindHero(ch: Channel) {
-        backdrop.setStyle(ch.id.toInt()); heroLogo.bind(ch)
-        heroName.text = Catalog.label(ch); heroNum.text = Catalog.numberOf(ch.id).toString()
+        backdrop.setStyle(ch.id.toInt()); heroLogo.bind(ch); homeProgram = null
+        if (phone) homePlayer.bind(ch, start = homeForeground)
+        heroName.text = Catalog.label(ch); heroNum.text = (if (phone) " · " else "") + Catalog.numberOf(ch.id).toString()
         heroTitle.text = Catalog.label(ch); val category = if (ch.id < 0) Free.catName(ch.lang) else GENRES[ch.cat] ?: langName(ch.lang)
         val metadata = (if (phone) category else langName(ch.lang)) + if (ch.hd) " · HD" else ""
         heroSub.text = metadata
@@ -324,12 +397,14 @@ class HomeActivity : Activity() {
         Epg.load(ch.id) { list ->
             if (heroCh?.id != ch.id) return@load
             val p = Epg.now(list) ?: return@load
+            homeProgram = p
             heroTitle.text = p.title
             heroSub.text = if (phone) metadata else Epg.next(list)?.let { "Up next: ${it.title} at ${fmt(it.start)}" } ?: metadata
             val left = ((p.end - System.currentTimeMillis()) / 60_000).toInt().coerceAtLeast(0)
             heroUntil.text = "Until ${fmt(p.end)}  ·  $left min left"
             heroDesc.text = p.desc; heroStart.text = fmt(p.start); heroEnd.text = fmt(p.end)
             heroBar.progress = (System.currentTimeMillis() - p.start).toFloat() / (p.end - p.start).coerceAtLeast(1)
+            if (phone) homePlayer.setProgress(heroBar.progress)
         }
     }
 }
