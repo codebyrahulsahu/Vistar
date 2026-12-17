@@ -45,7 +45,6 @@ open class FreeTvActivity : Activity() {
     private lateinit var backdrop: ArtView
     private lateinit var pArt: ArtView
     private lateinit var pLogo: LogoBox
-    private lateinit var pFallback: LogoBox
     private lateinit var pCat: TextView
     private lateinit var pMeta: TextView
     private lateinit var pTitle: TextView
@@ -57,8 +56,11 @@ open class FreeTvActivity : Activity() {
     private var universalMode = false
     private var channels: List<Channel> = emptyList()
     private var previewCh: Channel? = null
-    private val pp by lazy { PreviewPlayer(this, previewBeforePlay = true) }
+    private val pp by lazy { PreviewPlayer(this, releaseOnError = mobile, previewBeforePlay = true) }
     private var previewMuted = true
+    private val inlinePlayer by lazy { HomeInlinePlayer(this,
+        { previewCh?.let { play(it, fullscreen = true) } }, { stepPreview(-1) }, { stepPreview(1) },
+        { selectNumberedChannel(it) }, pp) }
     private var screenActive = false
     private val orientation by lazy { InlineOrientation(this, { screenActive && pp.isPlaying() }, { previewCh?.let { play(it, fullscreen = true) } }) }
     private val ui = Handler(Looper.getMainLooper())
@@ -74,7 +76,7 @@ open class FreeTvActivity : Activity() {
         chList = RecyclerView(this).apply { layoutManager = LinearLayoutManager(context); adapter = ChAdapter(); itemAnimator = null; noClip(); setPadding(px(8), px(8), px(8), px(40)) }
         empty = text(24, 14, N.MUTED).apply { visibility = View.GONE; maxWidth = if (mobile) resources.displayMetrics.widthPixels - mobileDp(28) else px(640); setLineSpacing(0f, 1.3f) }
 
-        pArt = ArtView(this); pLogo = LogoBox(this, size(64, 36), size(14, 7)); pFallback = LogoBox(this, 72, 12, N.SURFACE)
+        pArt = ArtView(this); pLogo = LogoBox(this, size(64, 36), size(14, 7))
         pCat = text(18, 12, N.TEXT2); pMeta = text(20, 12, N.MUTED); pTitle = text(40, 18, N.TEXT, 600).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
         pSub = text(20, 12, N.MUTED); pNote = text(22, 12, N.TEXT2).apply { maxLines = 3; setLineSpacing(0f, 1.3f) }
         val watchBtn = LinearLayout(this).apply {
@@ -83,20 +85,17 @@ open class FreeTvActivity : Activity() {
             addView(if (mobile) mobileText("Full screen", 14, bold = true) else txt("Full screen", 22, N.TEXT, 500, tag = "p"), LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(12) })
             setOnClickListener { previewCh?.let { play(it, fullscreen = true) } }
         }
-        val artBox = FrameLayout(this).apply {
-            clipRound(if (mobile) mobileDp(12) else px(24))
-            if (mobile) { background = rr(N.SURFACE2, mobileDp(12), N.HAIR, mobileDp(1)) }
-            else addView(pArt, FrameLayout.LayoutParams(-1, -1))
-            if (mobile) addView(pFallback, FrameLayout.LayoutParams(mobileDp(72), mobileDp(72), Gravity.CENTER))
+        val artBox: View = if (mobile) inlinePlayer.view else FrameLayout(this).apply {
+            clipRound(px(24))
+            addView(pArt, FrameLayout.LayoutParams(-1, -1))
             addView(pp.view, FrameLayout.LayoutParams(-1, -1))
-            if (!mobile) addView(View(context).apply { background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x0007080A, 0xBF07080A.toInt())) }, FrameLayout.LayoutParams(-1, -1))
-            val live = if (mobile) previewLiveBadge(this@FreeTvActivity, pp) else liveBadge()
-            addView(live, FrameLayout.LayoutParams(-2, -2).apply { setMargins(px(20), px(20), 0, 0) })
-            addView(pLogo, FrameLayout.LayoutParams(size(64, 36), size(64, 36), Gravity.BOTTOM).apply { setMargins(px(20), 0, 0, px(20)) })
+            addView(View(context).apply { background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x0007080A, 0xBF07080A.toInt())) }, FrameLayout.LayoutParams(-1, -1))
+            addView(liveBadge(), FrameLayout.LayoutParams(-2, -2).apply { setMargins(px(20), px(20), 0, 0) })
+            addView(pLogo, FrameLayout.LayoutParams(px(64), px(64), Gravity.BOTTOM).apply { setMargins(px(20), 0, 0, px(20)) })
             addView(pCat, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, px(20), px(24)) })
             val mute = android.widget.ImageView(context).apply {
                 setImageResource(R.drawable.ic_preview_muted); setColorFilter(Color.WHITE)
-                val pad = size(9, 6); setPadding(pad, pad, pad, pad); background = rr(0xAA16191F.toInt(), size(20, 14))
+                setPadding(px(9), px(9), px(9), px(9)); background = rr(0xAA16191F.toInt(), px(20))
                 contentDescription = "Unmute preview"
                 setOnClickListener {
                     previewMuted = !previewMuted; pp.setMuted(previewMuted)
@@ -104,37 +103,12 @@ open class FreeTvActivity : Activity() {
                     contentDescription = if (previewMuted) "Unmute preview" else "Mute preview"
                 }
             }
-            val caption = android.widget.ImageView(context).apply {
-                setImageResource(R.drawable.ic_captions); setColorFilter(Color.WHITE); setPadding(mobileDp(6), mobileDp(6), mobileDp(6), mobileDp(6))
-                background = rr(0xAA16191F.toInt(), mobileDp(14)); contentDescription = "Stream captions"
-                setOnClickListener { showInlineCaptionsMenu(this@FreeTvActivity, it, pp) }
-            }
-            if (mobile) addView(caption, FrameLayout.LayoutParams(mobileDp(32), mobileDp(32), Gravity.TOP or Gravity.END).apply { setMargins(0, mobileDp(4), mobileDp(40), 0) })
-            val more = android.widget.ImageView(context).apply {
-                setImageResource(R.drawable.ic_more_vertical); setColorFilter(Color.WHITE); setPadding(mobileDp(6), mobileDp(6), mobileDp(6), mobileDp(6))
-                background = rr(0xAA16191F.toInt(), mobileDp(14)); contentDescription = "Video quality and stream captions"
-                setOnClickListener { showInlinePlayerMenu(this@FreeTvActivity, it, pp) }
-            }
-            if (mobile) addView(more, FrameLayout.LayoutParams(mobileDp(32), mobileDp(32), Gravity.TOP or Gravity.END).apply { setMargins(0, mobileDp(4), mobileDp(4), 0) })
-            addView(mute, FrameLayout.LayoutParams(size(44, 28), size(44, 28), Gravity.TOP or Gravity.END).apply { setMargins(0, size(20, 4), size(20, 76), 0) })
-            addView(watchBtn, FrameLayout.LayoutParams(-2, size(60, 38), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = size(20, 4) })
-            if (mobile) {
-                val keypad = inlineChannelPad(this@FreeTvActivity, pp) { selectNumberedChannel(it) }
-                addView(keypad, FrameLayout.LayoutParams(mobileDp(36), mobileDp(36), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, mobileDp(4), mobileDp(4)) })
-                val transport = inlinePreviewTransport(this@FreeTvActivity, pp, { stepPreview(-1) }, { stepPreview(1) })
-                addView(transport, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-                addView(previewHdHint(this@FreeTvActivity, pp), FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(mobileDp(4), mobileDp(30), 0, 0) })
-                previewAutoHide(this, pp, mute, watchBtn, transport, caption, more, live, keypad)
-            }
-        }
-        if (mobile) bindPreviewExpansion(artBox, pp) { fraction ->
-            val base = (resources.displayMetrics.widthPixels - mobileDp(24)) * 9 / 16
-            val lp = artBox.layoutParams
-            if (lp != null) { lp.height = base + (mobileDp(32) * fraction).toInt(); artBox.layoutParams = lp }
+            addView(mute, FrameLayout.LayoutParams(px(44), px(44), Gravity.TOP or Gravity.END).apply { setMargins(0, px(20), px(20), 0) })
+            addView(watchBtn, FrameLayout.LayoutParams(-2, px(60), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = px(20) })
         }
         val aside = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(artBox, LinearLayout.LayoutParams(-1, if (mobile) (resources.displayMetrics.widthPixels - mobileDp(24)) * 9 / 16 else px(356)))
+            addView(artBox, LinearLayout.LayoutParams(-1, if (mobile) -2 else px(356)))
             addView(pSub, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(24) })
             addView(pTitle, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
             addView(pMeta, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(8) })
@@ -259,7 +233,7 @@ open class FreeTvActivity : Activity() {
         SelectedChannel.id = ch.id
         if (mobile) chList.post { chList.adapter?.notifyDataSetChanged() }
         pp.show(ch, immediate)
-        backdrop.setStyle(ch.id.toInt()); pArt.setStyle(ch.id.toInt()); pLogo.bind(ch); if (mobile) pFallback.bind(ch)
+        backdrop.setStyle(ch.id.toInt()); pArt.setStyle(ch.id.toInt()); pLogo.bind(ch); if (mobile) inlinePlayer.bind(ch, start = false)
         val free = ch.url.isNotEmpty()
         pCat.text = langName(ch.lang) + if (ch.hd) " · HD" else ""
         pSub.text = "${Catalog.label(ch)} · ${Catalog.numberOf(ch.id)}"; pTitle.text = Catalog.label(ch); pMeta.text = (if (free) "Free TV" else "Jio TV") + if (ch.hd) " · HD" else ""

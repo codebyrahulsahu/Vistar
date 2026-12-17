@@ -42,6 +42,17 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
     private var muted = true
     private var fullPlayback = false
     private var menuOpen = false
+    private var controlsLocked = false
+    fun isControlsLocked() = controlsLocked
+    fun setControlsLocked(locked: Boolean) { controlsLocked = locked; notifyTransport(fullPlayback) }
+    fun toggleFit(): Boolean {
+        val fit = view.resizeMode != AspectRatioFrameLayout.RESIZE_MODE_FIT
+        view.resizeMode = if (fit) AspectRatioFrameLayout.RESIZE_MODE_FIT else AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+        return fit
+    }
+    fun seekDuration(): Long? = player?.let { p -> p.duration.takeIf { p.isCurrentMediaItemSeekable && it > 0 && it != C.TIME_UNSET } }
+    fun seekPosition(): Long = player?.currentPosition ?: 0L
+    fun seekTo(position: Long) { seekDuration()?.let { player?.seekTo(position.coerceIn(0L, it)) } }
     fun controlsCanAutoHide() = fullPlayback && !menuOpen
     fun setMenuOpen(open: Boolean) { menuOpen = open; notifyTransport(fullPlayback) }
     private val transportListeners = mutableListOf<(Boolean) -> Unit>()
@@ -56,6 +67,7 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
     }
     fun goLive() { player?.let { if (it.isCurrentMediaItemLive && it.isCurrentMediaItemSeekable) it.seekToDefaultPosition() } }
     fun seekRelative(delta: Long): Boolean {
+        if (controlsLocked) return false
         val p = player ?: return false
         val target = seekTarget(p.currentPosition, p.duration, delta, p.isCurrentMediaItemSeekable) ?: return false
         p.seekTo(target); return true
@@ -160,7 +172,7 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
         player?.run { stop(); clearMediaItems() }
     }
 
-    fun release() { stop(); player?.release(); player = null; requestedId = null; retryCount = 0; fullPlayback = false; notifyTransport(false) }
+    fun release() { stop(); player?.release(); player = null; requestedId = null; retryCount = 0; fullPlayback = false; controlsLocked = false; notifyTransport(false) }
 
     fun close() { release(); transportListeners.clear(); pool.shutdownNow() }
 
@@ -173,11 +185,15 @@ internal object SelectedChannel { var id: Long? = null }
 /** Controls stay unobtrusive over the picture and reappear when the preview is tapped. */
 internal fun previewAutoHide(container: ViewGroup, player: PreviewPlayer, vararg controls: View) {
     val hide = Runnable {
-        if (player.controlsCanAutoHide()) controls.forEach { it.animate().alpha(0f).setDuration(200).withEndAction { it.visibility = View.INVISIBLE }.start() }
+        if (player.controlsCanAutoHide()) controls.filterNot { player.isControlsLocked() && it.tag == "inline-lock" }.forEach { it.animate().alpha(0f).setDuration(200).withEndAction { it.visibility = View.INVISIBLE }.start() }
     }
     fun show() {
         container.removeCallbacks(hide)
-        controls.forEach { it.animate().cancel(); it.visibility = View.VISIBLE; it.alpha = 1f }
+        controls.forEach {
+            it.animate().cancel()
+            it.visibility = if (player.isControlsLocked() && it.tag != "inline-lock") View.INVISIBLE else View.VISIBLE
+            it.alpha = 1f
+        }
         if (player.controlsCanAutoHide()) container.postDelayed(hide, 1_500)
     }
     player.onTransportChanged { show() }
@@ -211,8 +227,12 @@ internal fun previewAutoHide(container: ViewGroup, player: PreviewPlayer, vararg
         }
     })
     container.setOnTouchListener { _, event -> detector.onTouchEvent(event); true }
-    controls.forEach { control ->
+    fun resetOnTouch(control: View) {
         control.setOnTouchListener { _, event -> if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) show(); false }
+        if (control is ViewGroup) for (index in 0 until control.childCount) resetOnTouch(control.getChildAt(index))
+    }
+    controls.forEach { control ->
+        resetOnTouch(control)
         control.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
             override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
                 v.removeOnLayoutChangeListener(this); show()
