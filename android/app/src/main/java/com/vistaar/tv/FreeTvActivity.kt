@@ -85,7 +85,7 @@ open class FreeTvActivity : Activity() {
             addView(if (mobile) mobileBadge() else liveBadge(), FrameLayout.LayoutParams(-2, -2).apply { setMargins(px(20), px(20), 0, 0) })
             addView(pLogo, FrameLayout.LayoutParams(size(64, 36), size(64, 36), Gravity.BOTTOM).apply { setMargins(px(20), 0, 0, px(20)) })
             addView(pCat, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, px(20), px(24)) })
-            addView(android.widget.ImageView(context).apply {
+            val mute = android.widget.ImageView(context).apply {
                 setImageResource(R.drawable.ic_preview_muted); setColorFilter(Color.WHITE)
                 val pad = size(9, 6); setPadding(pad, pad, pad, pad); background = rr(0xAA16191F.toInt(), size(20, 14))
                 contentDescription = "Unmute preview"
@@ -94,7 +94,10 @@ open class FreeTvActivity : Activity() {
                     setImageResource(if (previewMuted) R.drawable.ic_preview_muted else R.drawable.ic_audio)
                     contentDescription = if (previewMuted) "Unmute preview" else "Mute preview"
                 }
-            }, FrameLayout.LayoutParams(size(44, 28), size(44, 28), Gravity.TOP or Gravity.END).apply { setMargins(0, size(20, 4), size(20, 4), 0) })
+            }
+            addView(mute, FrameLayout.LayoutParams(size(44, 28), size(44, 28), Gravity.TOP or Gravity.END).apply { setMargins(0, size(20, 4), size(20, 4), 0) })
+            addView(watchBtn, FrameLayout.LayoutParams(-2, size(60, 38), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = size(20, 4) })
+            if (mobile) previewAutoHide(this, mute, watchBtn)
         }
         val aside = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -103,7 +106,7 @@ open class FreeTvActivity : Activity() {
             addView(pTitle, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
             addView(pMeta, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(8) })
             addView(pNote, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(20) })
-            addView(LinearLayout(context).apply { noClip(); addView(watchBtn, LinearLayout.LayoutParams(-2, size(60, 44))) }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(24) })
+            addView(View(context), LinearLayout.LayoutParams(1, size(60, 44)).apply { topMargin = px(24) })
             if (!mobile) addView(txt("OK to watch  ·  Hold OK to favourite  ·  ◀ categories", 18, N.DIM), LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(20) })
         }
         if (mobile) {
@@ -150,7 +153,7 @@ open class FreeTvActivity : Activity() {
         super.onActivityResult(req, res, data)
         if (req == REQ_PLAY && data?.hasExtra("id") == true) {
             val pos = channels.indexOfFirst { it.id == data.getLongExtra("id", 0) }
-            if (pos >= 0) { preview(channels[pos]); chList.smoothScrollToPosition(pos); chList.focusPosition(pos) }
+            if (pos >= 0) { preview(channels[pos]); chList.smoothScrollAndFocus(pos) }
         }
     }
 
@@ -191,6 +194,8 @@ open class FreeTvActivity : Activity() {
     private fun preview(ch: Channel) {
         if (previewCh?.id == ch.id) return
         previewCh = ch
+        SelectedChannel.id = ch.id
+        if (mobile) chList.post { chList.adapter?.notifyDataSetChanged() }
         pp.show(ch)
         backdrop.setStyle(ch.id.toInt()); pArt.setStyle(ch.id.toInt()); pLogo.bind(ch)
         val free = ch.url.isNotEmpty()
@@ -282,6 +287,7 @@ open class FreeTvActivity : Activity() {
 
         override fun onBindViewHolder(h: RecyclerView.ViewHolder, p: Int) {
             val ch = channels[p]; val row = h.itemView
+            if (mobile) { row.isSelected = ch.id == previewCh?.id; row.background = rr(if (row.isSelected) N.SEL else N.SURFACE, size(16, 11)) }
             @Suppress("UNCHECKED_CAST") val v = row.tag as Array<Any?>
             v[5] = ch
             (v[0] as TextView).text = Catalog.numberOf(ch.id).toString(); (v[1] as LogoBox).bind(ch)

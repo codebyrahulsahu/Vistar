@@ -1735,6 +1735,8 @@ class PlayerActivity : Activity() {
         index = (i + channels.size) % channels.size
         refreshBrowseChannels()
         val ch = channels[index]; val g = ++gen
+        SelectedChannel.id = ch.id
+        if (!retry) revealActiveBrowseChannel()
         observeXmltv(ch)
         if (ch.id != lastId) {
             retries = 0
@@ -1843,7 +1845,6 @@ class PlayerActivity : Activity() {
         player.stop()
         player.playWhenReady = true
         tune(target, restore = false)
-        revealActiveBrowseChannel()
     }
 
     /** Zaps to channel index [i]; while watching catch-up, asks first so an accidental press can't lose the viewer's place. */

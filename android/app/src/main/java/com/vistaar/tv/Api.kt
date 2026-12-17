@@ -205,8 +205,8 @@ object Api {
     }
 
     /** Channel-scoped Jio response for Schedule; matching/parsing never affects the player EPG. */
-    internal fun scheduleEpg(channel: ScheduleChannel, day: Long): List<Program> = try {
-        val json = JSONObject(get(LISTS + "v1.3/getepg/get?offset=0&channel_id=${channel.id}&langId=6"))
+    internal fun scheduleEpg(channel: ScheduleChannel, day: Long, offset: Int = 0): List<Program> = try {
+        val json = JSONObject(get(LISTS + "v1.3/getepg/get?offset=$offset&channel_id=${channel.id}&langId=6"))
         parseScheduleResponse(json.optJSONArray("epg"), channel, day)
     } catch (_: Exception) { emptyList() }
 
