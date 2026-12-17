@@ -50,6 +50,7 @@ object SharedPlayback {
         val result = if (handoffPending && previewChannelId == channelId && resolved != null &&
             instance?.currentMediaItem != null) PreviewHandoff(channelId, resolved.cur, resolved.nxt) else null
         handoffPending = false
+        fullscreenOwnsPlayer = result != null
         previewChannelId = -1L
         previewResolved = null
         return result
