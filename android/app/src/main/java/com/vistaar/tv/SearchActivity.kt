@@ -97,15 +97,10 @@ class SearchActivity : Activity(), RemoteText {
             addView(icon(R.drawable.ic_search, 20, N.MUTED), LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(10) })
             addView(input, LinearLayout.LayoutParams(0, -1, 1f))
             addView(clearQuery, LinearLayout.LayoutParams(dp(44), -1))
-            addView(label("Schedule", 13, N.TEXT).apply {
+            addView(label("Guide", 13, N.TEXT).apply {
                 gravity = Gravity.CENTER; setPadding(dp(10), 0, dp(10), 0); background = rr(N.SURFACE2, dp(10))
-                setOnClickListener {
-                    hideKeyboard()
-                    AlertDialog.Builder(this@SearchActivity).setTitle("Schedule")
-                        .setItems(arrayOf("Download Schedule", "View Schedule")) { _, which ->
-                            if (which == 0) downloadSchedule() else openSchedule()
-                        }.show()
-                }
+                contentDescription = "Open Guide"
+                setOnClickListener { hideKeyboard(); startActivity(Intent(this@SearchActivity, GuideActivity::class.java)) }
             }, LinearLayout.LayoutParams(-2, dp(40)))
             setOnClickListener { showKeyboard() }
         }
@@ -199,7 +194,7 @@ class SearchActivity : Activity(), RemoteText {
         // Precompute the displayed numbers once rather than scanning the catalogue for every row.
         val numberQuery = query.trim().takeIf { it.isNotEmpty() && it.all { c -> c in '0'..'9' } }
         val numberById = if (numberQuery == null) emptyMap() else
-            (playable.mapIndexed { i, ch -> ch.id to i + 1 } + Free.shown.mapIndexed { i, ch -> ch.id to i + 1 }).toMap()
+            Catalog.numberedChannels().mapIndexed { i, ch -> ch.id to i + 1 }.toMap()
         // Keep existing matching and suggestion order; the Trending heading is a display label only.
         adapter.items = if (query.isBlank()) Catalog.favourites().ifEmpty { Catalog.recents() }.ifEmpty { playable.take(9) }
             else (playable + Catalog.freeChannels()).filter { it.name.contains(query.trim(), ignoreCase = true) || Catalog.label(it).contains(query.trim(), ignoreCase = true) || (numberQuery != null && searchMatchesChannelNumber(numberQuery, numberById[it.id] ?: 0)) }

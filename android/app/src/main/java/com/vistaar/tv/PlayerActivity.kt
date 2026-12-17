@@ -100,7 +100,7 @@ class PlayerActivity : Activity() {
     private var numberPadToggle: View? = null
     private var numberPadExpanded = false
     private var numberInput = ""
-    private var activeChannelNumbers: List<Int> = emptyList()
+    private var numberedChannels: List<Channel> = emptyList()
     private val finishNumberEntry = Runnable { tuneEnteredNumber() }
     private val hideNumberHud = Runnable { if (::numberHud.isInitialized) numberHud.visibility = View.GONE }
 
@@ -128,8 +128,8 @@ class PlayerActivity : Activity() {
         resetMobileAutoHide()
     }
     private fun renderNumberInput() {
-        val match = matchChannelNumber(activeChannelNumbers, numberInput)
-        numberHud.text = if (match != null) "$numberInput · ${Catalog.label(channels[match])}" else numberInput
+        val match = numberInput.toIntOrNull()?.minus(1)?.let { numberedChannels.getOrNull(it) }
+        numberHud.text = if (match != null) "$numberInput · ${Catalog.label(match)} · ${if (match.id < 0) "TV" else "Jio TV"}${if (match.hd) " HD" else ""}" else numberInput
         numberHud.visibility = View.VISIBLE
     }
     private fun tuneEnteredNumber() {
@@ -137,11 +137,18 @@ class PlayerActivity : Activity() {
         if (numberInput.isEmpty() || isFinishing || isDestroyed ||
             (Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode)) return
         val entered = numberInput
-        val target = matchChannelNumber(activeChannelNumbers, entered)
+        val channel = entered.toIntOrNull()?.minus(1)?.let { numberedChannels.getOrNull(it) }
         numberInput = ""
-        if (target == null) numberHud.text = "$entered · Channel not found"
+        if (channel == null) numberHud.text = "$entered · Channel not found"
         else {
-            numberHud.text = "$entered · ${Catalog.label(channels[target])}"
+            numberHud.text = "$entered · ${Catalog.label(channel)}"
+            var target = channels.indexOfFirst { it.id == channel.id }
+            if (target < 0) {
+                val currentId = channels[index].id
+                channels = numberedChannels
+                index = channels.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
+                target = channels.indexOfFirst { it.id == channel.id }
+            }
             if (target != index || replay != null) switchToChannel(target)
         }
         numberHud.visibility = View.VISIBLE
@@ -384,7 +391,7 @@ class PlayerActivity : Activity() {
                 .filter { !intent.getBooleanExtra("hd", false) || it.hd } // opened from the HD tab: zap through HD only
         index = channels.indexOfFirst { it.id == want }
         if (index < 0) return finish()
-        activeChannelNumbers = channels.map { Catalog.numberOf(it.id) }
+        numberedChannels = Catalog.numberedChannels()
         if (!phone && intent.getBooleanExtra("inline_origin", false)) requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         if (phone) {
             landscapeFullscreen = b?.getBoolean("landscapeFullscreen") ?: intent.getBooleanExtra("fullscreen", false)
@@ -612,6 +619,13 @@ class PlayerActivity : Activity() {
         val back = headerIcon(R.drawable.ic_left, "Back to channels") { finish() }
         val brand = BrandMark(this)
         val brandName = mobileText("Vistaar", 11, N.TEXT2)
+        if (Build.VERSION.SDK_INT >= 29) {
+            recordCard = touchButton("Record", R.drawable.ic_record) { toggleRecording() }.also {
+                (it.getChildAt(0) as ImageView).setColorFilter(N.LIVE)
+                it.getChildAt(1).visibility = View.GONE
+                it.background = glass(16)
+            }
+        }
         mobileHeader = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL; setPadding(dp(5), dp(4), dp(5), dp(4))
             addView(back, LinearLayout.LayoutParams(dp(42), dp(42)))
@@ -624,6 +638,7 @@ class PlayerActivity : Activity() {
                     addView(liveBadgeMobile)
                 })
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8); marginEnd = dp(6) })
+            recordCard?.let { addView(it, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(4) }) }
             addView(touchLabel("⋮", 24f).apply {
                 contentDescription = "Quality"; background = glass(16); isFocusable = true
                 setOnClickListener { showQualityPopup(it) }
@@ -654,11 +669,6 @@ class PlayerActivity : Activity() {
             setOnClickListener { controlsLocked = false; showMobileControls(true) }
         }
         val goLive = touchButton("Go Live", R.drawable.ic_live) { if (replay != null) tune(index) else if (player.isCurrentMediaItemLive) player.seekToDefaultPosition() }
-        if (Build.VERSION.SDK_INT >= 29) {
-            recordCard = touchButton("Record", R.drawable.ic_record) { toggleRecording() }.also {
-                (it.getChildAt(0) as ImageView).setColorFilter(N.LIVE)
-            }
-        }
         val fit = touchButton("Fit / Zoom", R.drawable.ic_aspect) { cycleAspect() }
         val fullscreen = touchButton("Fullscreen", R.drawable.ic_fullscreen) { togglePhoneFullscreen() }
         touchControls = LinearLayout(this).apply {
@@ -680,14 +690,13 @@ class PlayerActivity : Activity() {
                 card.getChildAt(1).visibility = if (iconOnly) View.GONE else View.VISIBLE
                 touchControls.addView(card, LinearLayout.LayoutParams(dp(width), dp(if (portrait) 44 else 60)).apply { marginEnd = dp(gap) })
             }
-            if (!portrait) addAction(lock, 60)
-            addAction(goLive, 60)
-            recordCard?.let { addAction(it, 60) }
-            touchControls.addView(audioShortcut, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(4) })
+            addAction(lock, 42, iconOnly = true)
+            addAction(goLive, if (portrait) 42 else 64, iconOnly = portrait)
+            addAction(fit, if (portrait) 42 else 64, iconOnly = portrait)
             touchControls.addView(numberPadToggle, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(4) })
             touchControls.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-            addAction(fullscreen, if (portrait) 44 else 72, iconOnly = portrait, gap = if (portrait) 0 else 4)
-            if (!portrait) addAction(fit, 72, gap = 0)
+            touchControls.addView(audioShortcut, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(4) })
+            addAction(fullscreen, 42, iconOnly = true, gap = 0)
         }
         updateTouchControls()
     }

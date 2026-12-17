@@ -38,7 +38,7 @@ internal class ChannelTapTracker(private val timeoutMs: Long) {
 /** Portrait Jio TV browser with a live preview above the category and channel lists. */
 internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val livePreview = PreviewPlayer(activity, releaseOnError = true)
+    private val livePreview = PreviewPlayer(activity, releaseOnError = true, previewBeforePlay = true)
     private var previewChannelId: Long? = null
     private var previewMuted = true
     private var active = false

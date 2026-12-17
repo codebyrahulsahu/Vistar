@@ -145,12 +145,15 @@ class GuideActivity : Activity() {
             setItemViewCacheSize(4)
         }
 
+        val mobile = resources.configuration.smallestScreenWidthDp < 600 &&
+            packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN)
         setContentView(FrameLayout(this).apply {
             setBackgroundColor(N.BG); noClip()
-            addView(panel, FrameLayout.LayoutParams(-1, px(210)).apply { setMargins(px(96), px(150), px(96), 0) })
-            addView(timeBar, FrameLayout.LayoutParams(-1, px(52)).apply { setMargins(px(96), px(384), px(96), 0) })
-            addView(list, FrameLayout.LayoutParams(-1, -1).apply { setMargins(px(96), px(444), px(96), px(30)) })
-            addView(header.view, header.layoutParams())
+            addView(panel, FrameLayout.LayoutParams(-1, px(210)).apply { setMargins(px(96), px(if (mobile) 20 else 150), px(96), 0) })
+            addView(timeBar, FrameLayout.LayoutParams(-1, px(52)).apply { setMargins(px(96), px(if (mobile) 254 else 384), px(96), 0) })
+            addView(list, FrameLayout.LayoutParams(-1, -1).apply { setMargins(px(96), px(if (mobile) 314 else 444), px(96), if (mobile) mobileDp(84) else px(30)) })
+            if (mobile) addView(MobileTabBar(this@GuideActivity, GuideActivity::class.java), FrameLayout.LayoutParams(-1, mobileDp(72), Gravity.BOTTOM).apply { setMargins(mobileDp(12), 0, mobileDp(12), mobileDp(6)) })
+            else addView(header.view, header.layoutParams())
         })
         paintTimeBar()
         showSel(null, null)

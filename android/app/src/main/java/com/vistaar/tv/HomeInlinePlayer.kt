@@ -12,9 +12,10 @@ import android.widget.ProgressBar
 import android.content.res.ColorStateList
 
 /** Home's live picture; stream and labels always come from the currently selected channel. */
-internal class HomeInlinePlayer(private val activity: Activity, private val fullscreen: () -> Unit) {
+internal class HomeInlinePlayer(private val activity: Activity, private val fullscreen: () -> Unit,
+    private val previous: () -> Unit, private val next: () -> Unit) {
     private fun dp(n: Int) = activity.mobileDp(n)
-    private val preview = PreviewPlayer(activity, Int.MAX_VALUE, Int.MAX_VALUE, releaseOnError = true)
+    private val preview = PreviewPlayer(activity, releaseOnError = true, previewBeforePlay = true)
     private val fallback = LogoBox(activity, 96, 12, N.SURFACE)
     private val watermark = LogoBox(activity, 56, 8, N.SURFACE)
     private val channelLogo = LogoBox(activity, 48, 8, N.SURFACE)
@@ -55,16 +56,13 @@ internal class HomeInlinePlayer(private val activity: Activity, private val full
             (v as ImageView).setImageResource(if (muted) R.drawable.ic_preview_muted else R.drawable.ic_audio)
             v.contentDescription = if (muted) "Unmute" else "Mute"
         }
-        val bottomMenu = icon(R.drawable.ic_more_vertical, "Video quality") { showQuality(it) }
-        qualityBadge.setOnClickListener { showQuality(it) }
+        addView(inlinePreviewTransport(activity, preview, previous, next), FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         addView(LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), 0, dp(6), 0)
             addView(channelLogo, LinearLayout.LayoutParams(dp(32), dp(32)))
             addView(channelName, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6) })
-            addView(icon(R.drawable.ic_fullscreen, "Full screen") { fullscreen() }, LinearLayout.LayoutParams(dp(38), dp(38)))
             addView(sound, LinearLayout.LayoutParams(dp(38), dp(38)))
-            addView(qualityBadge, LinearLayout.LayoutParams(dp(36), dp(30)))
-            addView(bottomMenu, LinearLayout.LayoutParams(dp(38), dp(38)))
+            addView(icon(R.drawable.ic_fullscreen, "Full screen") { fullscreen() }, LinearLayout.LayoutParams(dp(38), dp(38)))
         }, FrameLayout.LayoutParams(-1, dp(44), Gravity.BOTTOM).apply { bottomMargin = dp(4) })
         addView(progress, FrameLayout.LayoutParams(-1, dp(3), Gravity.BOTTOM))
     }

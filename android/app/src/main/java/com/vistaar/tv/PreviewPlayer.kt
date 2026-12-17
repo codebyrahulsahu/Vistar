@@ -24,16 +24,17 @@ import java.util.concurrent.Executors
  * Muted, low-resolution live picture for the preview panel. Starts after the focus has rested on a channel for a moment,
  * stays invisible until the first frame, and falls back to the artwork on any error. Release it in onPause: many TVs have one decoder.
  */
-class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, private val maxHeight: Int = 480, private val releaseOnError: Boolean = false) {
+class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, private val maxHeight: Int = 480, private val releaseOnError: Boolean = false, private val previewBeforePlay: Boolean = false) {
     val view = AspectRatioFrameLayout(a).apply { resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM; alpha = 0f }
     private val tv = TextureView(a).also { view.addView(it) }
     private val ui = Handler(Looper.getMainLooper())
     private val pool = Executors.newSingleThreadExecutor()
     private var player: ExoPlayer? = null
     private var muted = true
+    private var fullPlayback = false
     private var transportListener: ((Boolean) -> Unit)? = null
     fun onTransportChanged(listener: (Boolean) -> Unit) { transportListener = listener }
-    fun setMuted(value: Boolean) { muted = value; player?.volume = if (muted) 0f else 1f }
+    fun setMuted(value: Boolean) { muted = value; player?.volume = if (muted || (previewBeforePlay && !fullPlayback)) 0f else 1f }
     fun isPlaying(): Boolean = player?.isPlaying == true
     fun qualityHeights(): List<Int> = player?.currentTracks?.groups.orEmpty()
         .filter { it.type == C.TRACK_TYPE_VIDEO }
@@ -48,6 +49,16 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
     }
     fun togglePlayback(): Boolean {
         val p = player ?: return false
+        if (previewBeforePlay) {
+            fullPlayback = !fullPlayback
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                .setMaxVideoSize(if (fullPlayback) Int.MAX_VALUE else maxWidth, if (fullPlayback) Int.MAX_VALUE else maxHeight).build()
+            p.volume = if (fullPlayback && !muted) 1f else 0f
+            current?.let { show(it, immediate = true) }
+            transportListener?.invoke(fullPlayback)
+            return fullPlayback
+        }
         if (p.playWhenReady) p.pause() else p.play()
         return p.playWhenReady
     }
@@ -72,10 +83,10 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
     private fun begin(ch: Channel, r: Streams.Resolved, g: Int) {
         val p = player ?: ExoPlayer.Builder(a)
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(2_000, 8_000, 500, 1_000).build()).build().also { np ->
-                player = np; np.volume = if (muted) 0f else 1f; np.setVideoTextureView(tv)
-                np.trackSelectionParameters = np.trackSelectionParameters.buildUpon().setMaxVideoSize(maxWidth, maxHeight).build()
+                player = np; np.volume = if (muted || (previewBeforePlay && !fullPlayback)) 0f else 1f; np.setVideoTextureView(tv)
+                np.trackSelectionParameters = np.trackSelectionParameters.buildUpon().setMaxVideoSize(if (previewBeforePlay && fullPlayback) Int.MAX_VALUE else maxWidth, if (previewBeforePlay && fullPlayback) Int.MAX_VALUE else maxHeight).build()
                 np.addListener(object : Player.Listener {
-                    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { transportListener?.invoke(playWhenReady) }
+                    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { transportListener?.invoke(if (previewBeforePlay) fullPlayback else playWhenReady) }
                     override fun onRenderedFirstFrame() { RemoteLog.d("preview ok: ${current?.name}"); if (live == gen) view.animate().alpha(1f).setDuration(200).start() }
                     override fun onVideoSizeChanged(v: VideoSize) { if (v.height > 0) view.setAspectRatio(v.width * v.pixelWidthHeightRatio / v.height) }
                     override fun onPlayerError(e: PlaybackException) { RemoteLog.d("preview error ${e.errorCodeName} ${(e.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode ?: ""}: ${current?.name} (${current?.id})"); if (releaseOnError) release() else stop() }
@@ -95,7 +106,7 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
         player?.run { stop(); clearMediaItems() }
     }
 
-    fun release() { stop(); player?.release(); player = null }
+    fun release() { stop(); player?.release(); player = null; fullPlayback = false; transportListener?.invoke(false) }
 
     fun close() { release(); transportListener = null; pool.shutdownNow() }
 
@@ -159,7 +170,7 @@ internal fun inlinePreviewTransport(activity: Activity, player: PreviewPlayer, p
     }
     addView(control(R.drawable.ic_channel_previous, "Previous channel", previous), LinearLayout.LayoutParams(activity.mobileDp(44), activity.mobileDp(44)))
     val play = ImageView(context).apply {
-        setImageResource(R.drawable.ic_pause); setColorFilter(Color.WHITE); contentDescription = "Pause"
+        setImageResource(R.drawable.ic_play); setColorFilter(Color.WHITE); contentDescription = "Play"
         val inset = activity.mobileDp(10); setPadding(inset, inset, inset, inset)
         background = rr(0x7716191F, activity.mobileDp(24))
         setOnClickListener {
