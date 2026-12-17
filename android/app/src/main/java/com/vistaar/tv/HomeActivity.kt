@@ -262,8 +262,16 @@ class HomeActivity : Activity() {
 
     private fun refreshRows(force: Boolean = false) {
         forceRows = force
-        recent.rowKey = RECENT; show(recent, "Recently watched", Catalog.recents())
-        favs.rowKey = FAVS; show(favs, "Your favourites", Catalog.favourites())
+        val pinned = Catalog.favourites()
+        recent.rowKey = RECENT
+        if (phone) {
+            val ids = pinned.map { it.id }.toSet()
+            show(recent, "Pinned & recently watched", pinned + Catalog.recents().filter { it.id !in ids }.take(10))
+            favs.rowKey = FAVS; show(favs, "", emptyList())
+        } else {
+            show(recent, "Recently watched", Catalog.recents())
+            favs.rowKey = FAVS; show(favs, "Your favourites", pinned)
+        }
         val rows = categoryRows()
         while (catRows.size < rows.size) newCatRow().also { catRows.add(it); column.addView(it.box, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(28) }) }
         catRows.forEachIndexed { i, s ->
