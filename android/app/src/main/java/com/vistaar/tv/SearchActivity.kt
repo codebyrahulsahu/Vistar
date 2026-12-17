@@ -5,11 +5,6 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.os.Build
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
-import android.content.pm.PackageManager
 import android.text.Editable
 import android.text.InputFilter
 import android.text.TextWatcher
@@ -37,9 +32,6 @@ class SearchActivity : Activity(), RemoteText {
     private lateinit var results: RecyclerView
     private lateinit var adapter: Results
     private var query = ""
-    private var recognizer: SpeechRecognizer? = null
-    private var listening = false
-    private val voicePermissionRequest = 312
 
     private var openKeyboard = true
     private var downloadInfo: LiveData<WorkInfo?>? = null
@@ -110,8 +102,8 @@ class SearchActivity : Activity(), RemoteText {
             addView(input, LinearLayout.LayoutParams(0, -1, 1f))
             addView(clearQuery, LinearLayout.LayoutParams(dp(44), -1))
             addView(icon(R.drawable.ic_mic, 24, N.TEXT).apply {
-                setPadding(dp(10), dp(10), dp(10), dp(10)); contentDescription = "Voice search"
-                setOnClickListener { startVoiceSearch() }
+                setPadding(dp(10), dp(10), dp(10), dp(10)); contentDescription = "Open keyboard for voice typing"
+                setOnClickListener { showKeyboard() }
             }, LinearLayout.LayoutParams(dp(44), -1))
             addView(label("Guide", 13, N.TEXT).apply {
                 gravity = Gravity.CENTER; setPadding(dp(10), 0, dp(10), 0); background = rr(N.SURFACE2, dp(10))
@@ -151,7 +143,7 @@ class SearchActivity : Activity(), RemoteText {
         if (!::input.isInitialized) return
         Catalog.onChange = { update() }; Catalog.start(false); update()
     }
-    override fun onPause() { super.onPause(); Catalog.onChange = null; stopVoiceSearch(); if (::input.isInitialized) hideKeyboard() }
+    override fun onPause() { super.onPause(); Catalog.onChange = null; if (::input.isInitialized) hideKeyboard() }
     override fun onSaveInstanceState(out: Bundle) { out.putString("query", query); super.onSaveInstanceState(out) }
     override fun onRemoteText(s: String) { if (::input.isInitialized) setQuery(s.take(40)) }
 
@@ -184,62 +176,9 @@ class SearchActivity : Activity(), RemoteText {
     }
 
     override fun onDestroy() {
-        stopVoiceSearch()
         downloadObserver?.let { downloadInfo?.removeObserver(it) }
         downloadObserver = null; downloadInfo = null
         super.onDestroy()
-    }
-
-    private fun stopVoiceSearch() {
-        listening = false
-        recognizer?.cancel(); recognizer?.destroy(); recognizer = null
-        if (::input.isInitialized) input.hint = "Search channels, shows, sports…"
-    }
-
-    private fun startVoiceSearch() {
-        showKeyboard()
-        if (listening) { stopVoiceSearch(); return }
-        if (Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
-            Toast.makeText(this, "On-device voice search is unavailable", Toast.LENGTH_SHORT).show(); return
-        }
-        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), voicePermissionRequest); return
-        }
-        try {
-            val speech = SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
-            recognizer = speech; listening = true; input.hint = "Listening…"
-            speech.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) = Unit
-                override fun onBeginningOfSpeech() = Unit
-                override fun onRmsChanged(rmsdB: Float) = Unit
-                override fun onBufferReceived(buffer: ByteArray?) = Unit
-                override fun onEndOfSpeech() = Unit
-                override fun onError(error: Int) {
-                    if (!listening) return
-                    stopVoiceSearch(); Toast.makeText(this@SearchActivity, "Voice search unavailable or no speech heard", Toast.LENGTH_SHORT).show()
-                }
-                override fun onResults(results: Bundle?) {
-                    if (!listening) return
-                    val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                    stopVoiceSearch(); if (!text.isNullOrBlank()) setQuery(normalizeVoiceNumber(text).take(40))
-                }
-                override fun onPartialResults(partialResults: Bundle?) {
-                    if (!listening) return
-                    partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                        ?.takeIf { it.isNotBlank() }?.let { setQuery(normalizeVoiceNumber(it).take(40)) }
-                }
-                override fun onEvent(eventType: Int, params: Bundle?) = Unit
-            })
-            speech.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true))
-        } catch (_: Exception) { stopVoiceSearch(); Toast.makeText(this, "On-device voice search is unavailable", Toast.LENGTH_SHORT).show() }
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == voicePermissionRequest && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startVoiceSearch()
     }
 
     private fun showKeyboard() {
@@ -251,7 +190,18 @@ class SearchActivity : Activity(), RemoteText {
     private fun setQuery(value: String) { input.setText(value); input.setSelection(input.length()) }
     private fun recentQueries() = Store.prefs.getString("queries", "").orEmpty().split("|").filter { it.isNotBlank() }
     private fun setHistory(history: List<String>) { Store.prefs.edit().putString("queries", history.joinToString("|")).apply() }
-    private fun open(ch: Channel) {
+    private fun open(ch: Channel, fromRecents: Boolean) {
+        if (fromRecents) {
+            hideKeyboard()
+            startActivity(Intent(this, HomeActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                .putExtra(HomeActivity.EXTRA_SELECT_CHANNEL, ch.id)
+                .putExtra(HomeActivity.EXTRA_SELECT_CHANNELS, adapter.items.map { it.id }.toLongArray()))
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+            finish()
+            return
+        }
         if (query.isNotBlank()) setHistory((listOf(query.trim()) + recentQueries().filter { it != query.trim() }).take(5))
         hideKeyboard()
         startActivity(Intent(this, PlayerActivity::class.java).putExtra("id", ch.id))
@@ -261,7 +211,7 @@ class SearchActivity : Activity(), RemoteText {
         clearQuery.visibility = if (query.isEmpty()) View.INVISIBLE else View.VISIBLE
         val playable = Catalog.playableChannels()
         // Precompute the displayed numbers once rather than scanning the catalogue for every row.
-        val numberQuery = query.trim().takeIf { it.isNotEmpty() && it.all { c -> c in '0'..'9' } }
+        val numberQuery = normalizeVoiceNumber(query.trim()).takeIf { it.isNotEmpty() && it.all { c -> c in '0'..'9' } }
         val numberById = if (numberQuery == null) emptyMap() else
             Catalog.numberedChannels().mapIndexed { i, ch -> ch.id to i + 1 }.toMap()
         // Keep existing matching and suggestion order; the Trending heading is a display label only.
@@ -299,7 +249,7 @@ class SearchActivity : Activity(), RemoteText {
                 setOnClickListener { Catalog.removeRecent(c.id); update() }
             }, LinearLayout.LayoutParams(dp(40), dp(40)))
             else row.addView(icon(R.drawable.ic_right, 14, N.MUTED), LinearLayout.LayoutParams(dp(13), dp(13)))
-            row.isFocusable = true; row.setOnClickListener { open(c) }; row.setOnLongClickListener { Catalog.toggleFav(c.id); update(); true }
+            row.isFocusable = true; row.setOnClickListener { open(c, query.isBlank()) }; row.setOnLongClickListener { Catalog.toggleFav(c.id); update(); true }
         }
     }
 
