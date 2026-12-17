@@ -105,6 +105,9 @@ open class FreeTvActivity : Activity() {
             }
             addView(mute, FrameLayout.LayoutParams(px(44), px(44), Gravity.TOP or Gravity.END).apply { setMargins(0, px(20), px(20), 0) })
             addView(watchBtn, FrameLayout.LayoutParams(-2, px(60), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = px(20) })
+            val countdown = LoadCountdown(this@FreeTvActivity, onNext = { if (channels.size > 1) stepPreview(1) }, onRetry = { previewCh?.let { pp.show(it, immediate = true) } })
+            addView(countdown, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL or Gravity.END).apply { marginEnd = mobileDp(6) })
+            pp.onLoadChanged { loading -> if (loading) countdown.start() else countdown.cancel() }
         }
         val aside = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -221,7 +224,7 @@ open class FreeTvActivity : Activity() {
     }
 
     private fun stepPreview(delta: Int) {
-        if (channels.isEmpty()) return
+        if (channels.size < 2) return
         val current = channels.indexOfFirst { it.id == previewCh?.id }.coerceAtLeast(0)
         val next = (current + delta + channels.size) % channels.size
         preview(channels[next], immediate = true); chList.smoothScrollToPosition(next)

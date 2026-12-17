@@ -171,7 +171,7 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
         } else select(ch.id, immediate = true)
     }
     private fun stepPreview(delta: Int) {
-        if (filtered.isEmpty()) return
+        if (filtered.size < 2) return
         val current = filtered.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
         select(filtered[(current + delta + filtered.size) % filtered.size].id, immediate = true)
     }
