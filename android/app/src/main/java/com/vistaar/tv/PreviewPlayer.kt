@@ -18,6 +18,8 @@ import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.SubtitleView
+import androidx.media3.common.text.CueGroup
 import java.util.concurrent.Executors
 
 /**
@@ -25,8 +27,12 @@ import java.util.concurrent.Executors
  * stays invisible until the first frame, and falls back to the artwork on any error. Release it in onPause: many TVs have one decoder.
  */
 class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, private val maxHeight: Int = 480, private val releaseOnError: Boolean = false, private val previewBeforePlay: Boolean = false) {
-    val view = AspectRatioFrameLayout(a).apply { resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM; alpha = 0f }
-    private val tv = TextureView(a).also { view.addView(it) }
+    private val tv = TextureView(a)
+    private val subtitles = SubtitleView(a).apply { setBottomPaddingFraction(.25f) }
+    val view = AspectRatioFrameLayout(a).apply {
+        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM; alpha = 0f
+        addView(tv); addView(subtitles, android.widget.FrameLayout.LayoutParams(-1, -1))
+    }
     private val ui = Handler(Looper.getMainLooper())
     private val pool = Executors.newSingleThreadExecutor()
     private var player: ExoPlayer? = null
@@ -37,6 +43,7 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
     private fun notifyTransport(playing: Boolean) { transportListeners.toList().forEach { it(playing) } }
     fun setMuted(value: Boolean) { muted = value; player?.volume = if (muted || (previewBeforePlay && !fullPlayback)) 0f else 1f }
     fun isPlaying(): Boolean = player?.isPlaying == true
+    fun setCaptionLanguage(language: String?) { StreamCaptions.select(player, language); if (language == null) subtitles.setCues(emptyList()) }
     fun qualityHeights(): List<Int> = player?.currentTracks?.groups.orEmpty()
         .filter { it.type == C.TRACK_TYPE_VIDEO }
         .flatMap { group -> (0 until group.length).filter { group.isTrackSupported(it) }.map { group.getTrackFormat(it).height } }
@@ -93,9 +100,11 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(2_000, 8_000, 500, 1_000).build()).build().also { np ->
                 player = np; np.volume = if (muted || (previewBeforePlay && !fullPlayback)) 0f else 1f; np.setVideoTextureView(tv)
                 np.trackSelectionParameters = np.trackSelectionParameters.buildUpon().setMaxVideoSize(if (previewBeforePlay && fullPlayback) Int.MAX_VALUE else maxWidth, if (previewBeforePlay && fullPlayback) Int.MAX_VALUE else maxHeight).build()
+                StreamCaptions.apply(np)
                 np.addListener(object : Player.Listener {
                     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { notifyTransport(if (previewBeforePlay) fullPlayback else playWhenReady) }
                     override fun onRenderedFirstFrame() { RemoteLog.d("preview ok: ${current?.name}"); if (live == gen) { retryCount = 0; view.animate().alpha(1f).setDuration(200).start() } }
+                    override fun onCues(cueGroup: CueGroup) { subtitles.setCues(cueGroup.cues) }
                     override fun onVideoSizeChanged(v: VideoSize) { if (v.height > 0) view.setAspectRatio(v.width * v.pixelWidthHeightRatio / v.height) }
                     override fun onPlayerError(e: PlaybackException) {
                         RemoteLog.d("preview error ${e.errorCodeName}: ${current?.name} (${current?.id})")
@@ -130,7 +139,7 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
         gen++
         wait?.let { ui.removeCallbacks(it) }; wait = null
         retry?.let { ui.removeCallbacks(it) }; retry = null
-        view.animate().cancel(); view.alpha = 0f
+        view.animate().cancel(); view.alpha = 0f; subtitles.setCues(emptyList())
         player?.run { stop(); clearMediaItems() }
     }
 

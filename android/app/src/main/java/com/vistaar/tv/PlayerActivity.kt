@@ -451,6 +451,7 @@ class PlayerActivity : Activity() {
                 }
             })
         }
+        StreamCaptions.apply(player)
         player.addAnalyticsListener(object : AnalyticsListener {
             override fun onAudioCodecError(t: AnalyticsListener.EventTime, e: Exception) { RemoteLog.w("audio codec error on ${channels[index].name}: $e") }
             override fun onAudioSinkError(t: AnalyticsListener.EventTime, e: Exception) { RemoteLog.w("audio sink error on ${channels[index].name}: $e") }
@@ -1636,10 +1637,7 @@ class PlayerActivity : Activity() {
     private fun chooseStreamCaptions() {
         AlertDialog.Builder(this).setTitle("Stream captions")
             .setItems(arrayOf("Off", "Hindi (if available)", "English (if available)")) { _, which ->
-                val params = player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, which == 0)
-                if (which != 0) params.setPreferredTextLanguage(if (which == 1) "hi" else "en")
-                player.trackSelectionParameters = params.build()
+                StreamCaptions.select(player, when (which) { 1 -> "hi"; 2 -> "en"; else -> null })
             }.show()
     }
 

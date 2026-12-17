@@ -99,7 +99,12 @@ open class FreeTvActivity : Activity() {
                     contentDescription = if (previewMuted) "Unmute preview" else "Mute preview"
                 }
             }
-            addView(mute, FrameLayout.LayoutParams(size(44, 28), size(44, 28), Gravity.TOP or Gravity.END).apply { setMargins(0, size(20, 4), size(20, 4), 0) })
+            if (mobile) addView(android.widget.ImageView(context).apply {
+                setImageResource(R.drawable.ic_more_vertical); setColorFilter(Color.WHITE); setPadding(mobileDp(6), mobileDp(6), mobileDp(6), mobileDp(6))
+                background = rr(0xAA16191F.toInt(), mobileDp(14)); contentDescription = "Video quality and stream captions"
+                setOnClickListener { showInlinePlayerMenu(this@FreeTvActivity, it, pp) }
+            }, FrameLayout.LayoutParams(mobileDp(32), mobileDp(32), Gravity.TOP or Gravity.END).apply { setMargins(0, mobileDp(4), mobileDp(4), 0) })
+            addView(mute, FrameLayout.LayoutParams(size(44, 28), size(44, 28), Gravity.TOP or Gravity.END).apply { setMargins(0, size(20, 4), size(20, 40), 0) })
             addView(watchBtn, FrameLayout.LayoutParams(-2, size(60, 38), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = size(20, 4) })
             if (mobile) {
                 val transport = inlinePreviewTransport(this@FreeTvActivity, pp, { stepPreview(-1) }, { stepPreview(1) })
