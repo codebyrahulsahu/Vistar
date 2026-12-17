@@ -22,6 +22,12 @@ import android.os.SystemClock
 import android.media.projection.MediaProjectionManager
 import android.widget.Toast
 import android.app.PictureInPictureParams
+import android.app.PendingIntent
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
+import android.graphics.drawable.Icon
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Rational
@@ -99,6 +105,17 @@ class PlayerActivity : Activity() {
     private val audioRequestCode = 805
     private val recordRequestCode = 804
     private var resumeAfterBackground = false
+    private val pipAction = "com.vistaar.mobile.PIP_TOGGLE"
+    private var pipReceiverRegistered = false
+    private var wasInPip = false
+    private var leavingForChannels = false
+    private val pipReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != pipAction || !::player.isInitialized) return
+            if (player.playWhenReady) player.pause() else player.play()
+            updatePipParams()
+        }
+    }
     private var sleepDeadline = 0L
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private val dataSaverEnabled get() = Store.prefs.getBoolean("mobileDataSaver", false)
@@ -119,6 +136,19 @@ class PlayerActivity : Activity() {
     private lateinit var videoStage: FrameLayout
     private lateinit var bufferingOverlay: SignalBufferingOverlay
     private var playerScreenStarted = false
+    private lateinit var slowStreamPill: TextView
+    private val showSlowStream = Runnable {
+        if (shouldShowBuffering() && ::slowStreamPill.isInitialized && nextSameCategory() != null) {
+            slowStreamPill.visibility = View.VISIBLE
+            slowStreamPill.alpha = 0f
+            slowStreamPill.animate().alpha(1f).setDuration(220).start()
+        }
+    }
+    private fun nextSameCategory(): Int? {
+        if (index !in channels.indices) return null
+        val allowed = browseChannels(channels, channels[index], Free.cats, GENRES).map { it.id }.toSet()
+        return (1 until channels.size).map { (index + it) % channels.size }.firstOrNull { channels[it].id in allowed }
+    }
     private var bufferingRequested = false
     private var resolvingLive = false
     private val showBuffering = Runnable {
@@ -258,7 +288,7 @@ class PlayerActivity : Activity() {
                 override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                     if (tracks.groups.any { group -> (0 until group.length).any { group.getTrackFormat(it).drmInitData != null } }) stopVideoRecording()
                     updateLabels(); applySavedAudio(); if (audioStatus() != "NO_AUDIO_TRACK") noAudio.visibility = View.GONE }
-                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { updateTouchControls(); updateBuffering(); syncBrowseSnapshots() }
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { updateTouchControls(); updateBuffering(); syncBrowseSnapshots(); updatePipParams() }
                 override fun onRenderedFirstFrame() {
                     if (resolvedGeneration == gen && replay == null) { thumbnailReadyGeneration = gen; syncBrowseSnapshots() }
                 }
@@ -269,7 +299,7 @@ class PlayerActivity : Activity() {
                     if (w.windowStartTimeMs > 0 && w.durationMs > 0) pendingResume = C.TIME_UNSET
                 }
                 override fun onPlaybackStateChanged(s: Int) {
-                    updateTouchControls(); updateBuffering()
+                    updateTouchControls(); updateBuffering(); updatePipParams()
                     if (s == Player.STATE_READY) { Catalog.clearBad(channels[index].id); ui.removeCallbacks(audioCheck); ui.postDelayed(audioCheck, 3_000) }
                     if (s == Player.STATE_READY && tuneAt != 0L) { RemoteLog.d("first frame ready ${System.currentTimeMillis() - tuneAt} ms after tune"); tuneAt = 0L }
                 }
@@ -279,6 +309,12 @@ class PlayerActivity : Activity() {
             override fun onAudioCodecError(t: AnalyticsListener.EventTime, e: Exception) { RemoteLog.w("audio codec error on ${channels[index].name}: $e") }
             override fun onAudioSinkError(t: AnalyticsListener.EventTime, e: Exception) { RemoteLog.w("audio sink error on ${channels[index].name}: $e") }
         })
+        if (Build.VERSION.SDK_INT >= 26 && canFloat) {
+            val filter = IntentFilter(pipAction)
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(pipReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            else @Suppress("DEPRECATION") registerReceiver(pipReceiver, filter)
+            pipReceiverRegistered = true
+        }
         if (phone) registerDataSaverNetwork()
         audit = intent.getBooleanExtra("audit", false)
         pv = PlayerView(this).apply { useController = false; setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER); player = this@PlayerActivity.player }
@@ -324,6 +360,7 @@ class PlayerActivity : Activity() {
                 bufferingOverlay.hide(true)
                 bufferingRequested = true
                 ui.postDelayed(showBuffering, 1200)
+                ui.postDelayed(showSlowStream, 11_000)
             }
         } else {
             val resumed = ::player.isInitialized && playerScreenStarted && !isFinishing &&
@@ -337,6 +374,8 @@ class PlayerActivity : Activity() {
     private fun hideBuffering(immediate: Boolean) {
         bufferingRequested = false
         ui.removeCallbacks(showBuffering)
+        ui.removeCallbacks(showSlowStream)
+        if (::slowStreamPill.isInitialized) { slowStreamPill.animate().cancel(); slowStreamPill.visibility = View.GONE }
         if (::bufferingOverlay.isInitialized) bufferingOverlay.hide(immediate)
     }
 
@@ -512,12 +551,23 @@ class PlayerActivity : Activity() {
         videoStage = object : FrameLayout(this) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 val width = View.MeasureSpec.getSize(widthMeasureSpec)
-                super.onMeasure(widthMeasureSpec, if (portraitPlayer) View.MeasureSpec.makeMeasureSpec(width * 9 / 16, View.MeasureSpec.EXACTLY) else heightMeasureSpec)
+                val inPip = Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode
+                super.onMeasure(widthMeasureSpec, if (portraitPlayer && !inPip) View.MeasureSpec.makeMeasureSpec(width * 9 / 16, View.MeasureSpec.EXACTLY) else heightMeasureSpec)
             }
         }.apply {
             addView(pv, FrameLayout.LayoutParams(-1, -1))
             bufferingOverlay = SignalBufferingOverlay(context)
             addView(bufferingOverlay, FrameLayout.LayoutParams(-1, -1))
+            slowStreamPill = mobileText("Slow stream — Next try karein →", 12, Color.WHITE, true).apply {
+                gravity = Gravity.CENTER; visibility = View.GONE
+                setPadding(dp(12), dp(7), dp(12), dp(7))
+                background = rr(0xD91B1F27.toInt(), dp(18), 0x33FFFFFF, dp(1))
+                setOnClickListener {
+                    val next = nextSameCategory()
+                    if (next != null) { ++gen; hideBuffering(true); retries = 0; tune(next) }
+                }
+            }
+            addView(slowStreamPill, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(12) })
             addView(swipeIndicator, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
             addView(mobileHeader, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { setMargins(dp(8), dp(8), dp(8), 0) })
             addView(centerControls, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
@@ -849,20 +899,53 @@ class PlayerActivity : Activity() {
         window.decorView.systemUiVisibility = stableVideo or hiddenBars
     }
 
-    private fun enterFloatingPlayer() {
-        stopVideoRecording()
-        if (Build.VERSION.SDK_INT >= 26 && canFloat && !errorShown && player.playbackState == Player.STATE_READY) {
-            try { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()) }
-            catch (_: IllegalStateException) { /* unavailable in the current window state */ }
+    private fun pipAllowed(): Boolean = canFloat && ::player.isInitialized && ::errorCard.isInitialized && !isFinishing && !leavingForChannels && !errorShown &&
+        player.playWhenReady && player.playbackState == Player.STATE_READY
+
+    private fun pipParams(): PictureInPictureParams {
+        val playing = player.playWhenReady
+        val action = PendingIntent.getBroadcast(this, 0, Intent(pipAction).setPackage(packageName),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val icon = if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+        val label = if (playing) "Pause" else "Play"
+        val builder = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9))
+            .setActions(listOf(RemoteAction(Icon.createWithResource(this, icon), label, label, action)))
+        if (Build.VERSION.SDK_INT >= 31) builder.setAutoEnterEnabled(pipAllowed())
+        return builder.build()
+    }
+
+    private fun updatePipParams() {
+        if (Build.VERSION.SDK_INT >= 26 && canFloat && ::player.isInitialized && !isDestroyed) {
+            try { setPictureInPictureParams(pipParams()) } catch (_: IllegalStateException) { }
         }
+    }
+
+    private fun enterFloatingPlayer() {
+        if (Build.VERSION.SDK_INT >= 26 && pipAllowed()) {
+            stopVideoRecording()
+            try { enterPictureInPictureMode(pipParams()) } catch (_: IllegalStateException) { }
+        }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT in 26..30 && pipAllowed()) enterFloatingPlayer()
     }
 
     override fun onPictureInPictureModeChanged(active: Boolean, config: android.content.res.Configuration) {
         super.onPictureInPictureModeChanged(active, config)
-        if (active) { hideBuffering(true); browseSnapshots?.pause() } else { updateBuffering(); syncBrowseSnapshots() }
+        wasInPip = active
+        if (active) { hideBuffering(true); browseSnapshots?.pause(); qualityPopup?.dismiss() } else { updateBuffering(); syncBrowseSnapshots() }
         showMobileControls(!active, allowUnlock = !active)
+        if (phone && ::phoneRoot.isInitialized) {
+            if (active) {
+                portraitControls.visibility = View.GONE; portraitDetails.visibility = View.GONE
+                videoStage.layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
+            } else updatePhoneLayout()
+        }
         if (active && ::swipeIndicator.isInitialized) { ui.removeCallbacks(dismissSwipe); swipeIndicator.visibility = View.GONE }
-        if (active) { ui.removeCallbacks(hide); hud.visibility = View.GONE; panel.visibility = View.GONE; noAudio.visibility = View.GONE }
+        if (active) { ui.removeCallbacks(hide); hud.visibility = View.GONE; panel.visibility = View.GONE; noAudio.visibility = View.GONE; errorCard.visibility = View.GONE }
+        updatePipParams()
     }
 
     private fun observeXmltv(ch: Channel) {
@@ -1287,6 +1370,7 @@ class PlayerActivity : Activity() {
             }
             row("Lock", "", false, false) { controlsLocked = true; showMobileControls(false) }
             row("Sleep Timer", sleepTimerLabel(), false, false) { chooseSleepTimer() }
+            if (canFloat) row("Picture-in-Picture", "", false, false) { enterFloatingPlayer() }
             row("Auto Data Saver", if (dataSaverEnabled) "On" else "Off", dataSaverEnabled, false) {
                 Store.prefs.edit().putBoolean("mobileDataSaver", !dataSaverEnabled).apply(); applyDataSaver()
             }
@@ -1561,6 +1645,8 @@ class PlayerActivity : Activity() {
     // Every exit path (back, "Back to channels", an error screen) ends here, so the caller's list can focus
     // whichever channel was actually left on -- the zapped-to one, not just the one originally tapped to get in.
     override fun finish() {
+        leavingForChannels = true
+        updatePipParams()
         saveLivePosition(true)
         stopVideoRecording()
         if (index in channels.indices) setResult(RESULT_OK, Intent().putExtra("id", channels[index].id))
@@ -1602,9 +1688,10 @@ class PlayerActivity : Activity() {
     override fun onStart() {
         super.onStart()
         playerScreenStarted = true
+        updatePipParams()
         if (::player.isInitialized && resumeAfterBackground) { resumeAfterBackground = false; player.play() }
         if (::touchControls.isInitialized) { ui.removeCallbacks(touchTick); ui.post(touchTick) }
         updateBuffering()
     }
-    override fun onDestroy() { xmltvScope.cancel(); ui.removeCallbacks(sleepExpiry); networkCallback?.let { runCatching { (getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(it) } }; networkCallback = null; browseSnapshots?.close(); browseSnapshots = null; browseAnimation?.cancel(); hideBuffering(true); super.onDestroy(); prefetcher.shutdownNow(); ui.removeCallbacksAndMessages(null); if (::player.isInitialized) player.release() }
+    override fun onDestroy() { if (pipReceiverRegistered) { unregisterReceiver(pipReceiver); pipReceiverRegistered = false }; if (wasInPip) { ++gen; if (::player.isInitialized) player.pause() }; xmltvScope.cancel(); ui.removeCallbacks(sleepExpiry); networkCallback?.let { runCatching { (getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(it) } }; networkCallback = null; browseSnapshots?.close(); browseSnapshots = null; browseAnimation?.cancel(); hideBuffering(true); super.onDestroy(); prefetcher.shutdownNow(); ui.removeCallbacksAndMessages(null); if (::player.isInitialized) player.release() }
 }
