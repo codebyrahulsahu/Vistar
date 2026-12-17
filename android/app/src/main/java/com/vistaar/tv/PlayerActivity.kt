@@ -235,6 +235,7 @@ class PlayerActivity : Activity() {
     private lateinit var playPauseIcon: ImageView
     private lateinit var liveBadgeMobile: TextView
     private var recordCard: LinearLayout? = null
+    private var recordStatus: TextView? = null
     private var recordRequestPending = false
     private var recordChannel = -1L
     private var pendingResume = C.TIME_UNSET
@@ -655,6 +656,10 @@ class PlayerActivity : Activity() {
         val brand = BrandMark(this)
         val brandName = mobileText("Vistaar", 11, N.TEXT2)
         if (Build.VERSION.SDK_INT >= 29) {
+            recordStatus = mobileText("", 10, Color.WHITE, true).apply {
+                visibility = View.GONE; gravity = Gravity.CENTER
+                setPadding(dp(6), dp(3), dp(6), dp(3)); background = rr(0xCC8E2025.toInt(), dp(8))
+            }
             recordCard = touchButton("Record", R.drawable.ic_record) { toggleRecording() }.also {
                 (it.getChildAt(0) as ImageView).setColorFilter(N.LIVE)
                 it.getChildAt(1).visibility = View.GONE
@@ -678,6 +683,7 @@ class PlayerActivity : Activity() {
                     addView(mobileGoLive, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(4) })
                 })
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8); marginEnd = dp(6) })
+            recordStatus?.let { addView(it, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(4) }) }
             recordCard?.let { addView(it, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(4) }) }
             addView(touchLabel("⋮", 24f).apply {
                 contentDescription = "Quality"; background = glass(16); isFocusable = true
@@ -1369,6 +1375,16 @@ class PlayerActivity : Activity() {
         val badge = if (replay != null) "CATCH-UP" else "●  LIVE"
         liveBadgeMobile.text = android.text.SpannableString(badge).apply {
             if (replay == null && !portraitPlayer) setSpan(android.text.style.ForegroundColorSpan(0xFFFF3946.toInt()), 0, 1, 0)
+        }
+        recordStatus?.let { status ->
+            val started = PlayerRecordingService.startedAtElapsedMs
+            val recording = PlayerRecordingService.active && started > 0L
+            status.visibility = if (recording) View.VISIBLE else View.GONE
+            if (recording) {
+                val seconds = ((SystemClock.elapsedRealtime() - started).coerceAtLeast(0L)) / 1000L
+                status.text = "REC %02d:%02d".format(seconds / 60, seconds % 60)
+                status.contentDescription = "Recording ${seconds / 60} minutes ${seconds % 60} seconds"
+            }
         }
         recordCard?.let { card ->
             val rec = PlayerRecordingService.active

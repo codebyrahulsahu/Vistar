@@ -88,17 +88,21 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
         }
     }
     fun togglePlayback(): Boolean {
-        val p = player ?: return false
         if (previewBeforePlay) {
+            // Changing adaptive track limits does not replace the source or reset the live position.
+            // A selection made during resolution is applied when the player is constructed.
+            if (requestedId == null) return false
             fullPlayback = !fullPlayback
-            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
-                .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
-                .setMaxVideoSize(if (fullPlayback) Int.MAX_VALUE else maxWidth, if (fullPlayback) Int.MAX_VALUE else maxHeight).build()
-            p.volume = if (fullPlayback && !muted) 1f else 0f
-            current?.let { show(it, immediate = true) }
+            val (width, height) = previewVideoLimit(fullPlayback, maxWidth, maxHeight)
+            player?.let { p ->
+                p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_VIDEO).setMaxVideoSize(width, height).build()
+                p.volume = previewVolume(fullPlayback, muted)
+            }
             notifyTransport(fullPlayback)
             return fullPlayback
         }
+        val p = player ?: return false
         if (p.playWhenReady) p.pause() else p.play()
         return p.playWhenReady
     }
@@ -132,8 +136,9 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
     private fun begin(ch: Channel, r: Streams.Resolved, g: Int) {
         val p = player ?: ExoPlayer.Builder(a)
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(2_000, 8_000, 500, 1_000).build()).build().also { np ->
-                player = np; np.volume = if (muted || (previewBeforePlay && !fullPlayback)) 0f else 1f; np.setVideoTextureView(tv)
-                np.trackSelectionParameters = np.trackSelectionParameters.buildUpon().setMaxVideoSize(if (previewBeforePlay && fullPlayback) Int.MAX_VALUE else maxWidth, if (previewBeforePlay && fullPlayback) Int.MAX_VALUE else maxHeight).build()
+                player = np; np.volume = if (previewBeforePlay) previewVolume(fullPlayback, muted) else if (muted) 0f else 1f; np.setVideoTextureView(tv)
+                val (width, height) = previewVideoLimit(previewBeforePlay && fullPlayback, maxWidth, maxHeight)
+                np.trackSelectionParameters = np.trackSelectionParameters.buildUpon().setMaxVideoSize(width, height).build()
                 StreamCaptions.apply(np)
                 np.addListener(object : Player.Listener {
                     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { notifyTransport(if (previewBeforePlay) fullPlayback else playWhenReady) }
