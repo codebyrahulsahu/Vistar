@@ -91,7 +91,6 @@ internal class HomeInlinePlayer(private val activity: Activity, private val full
         val bottomControls = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL; setPadding(dp(2), 0, dp(2), 0)
             addView(channelName, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(3) })
-            addView(goLive, LinearLayout.LayoutParams(-2, dp(32)))
             addView(icon(R.drawable.ic_aspect, "Fit or zoom") { v ->
                 v.contentDescription = if (preview.toggleFit()) "Zoom video" else "Fit video"
             }, LinearLayout.LayoutParams(dp(36), dp(38)))
@@ -102,7 +101,8 @@ internal class HomeInlinePlayer(private val activity: Activity, private val full
         addView(bottomControls, FrameLayout.LayoutParams(-1, dp(44), Gravity.BOTTOM).apply { bottomMargin = dp(4); marginStart = dp(44) })
         addView(lock, FrameLayout.LayoutParams(dp(38), dp(38), Gravity.BOTTOM or Gravity.START).apply { setMargins(dp(4), 0, 0, dp(7)) })
         addView(progress, FrameLayout.LayoutParams(-1, dp(26), Gravity.BOTTOM).apply { bottomMargin = dp(42); setMargins(dp(3), 0, dp(3), dp(42)) })
-        previewAutoHide(this, preview, transport, topControls, bottomControls, live, progress, lock)
+        addView(goLive, FrameLayout.LayoutParams(-2, dp(28), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(70) })
+        previewAutoHide(this, preview, transport, topControls, bottomControls, live, progress, lock, goLive)
         val countdown = LoadCountdown(activity, onNext = { next() }, onRetry = { channel?.let { preview.show(it, immediate = true) } })
         addView(countdown, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL or Gravity.END).apply { marginEnd = dp(6) })
         preview.onLoadChanged { loading -> if (loading) countdown.start() else countdown.cancel() }
