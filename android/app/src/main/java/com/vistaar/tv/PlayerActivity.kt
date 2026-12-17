@@ -44,6 +44,7 @@ import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.GestureDetector
 import android.view.SurfaceView
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -536,14 +537,10 @@ class PlayerActivity : Activity() {
                 isEnabled = channels.size > 1; alpha = if (isEnabled) 1f else .4f
                 setOnClickListener { switchAdjacentChannel(direction) }
             }
-            val rewind = touchButton("−10s", R.drawable.ic_rewind) { seekBy(-10_000) }.apply { background = glass(29) }
-            val forward = touchButton("+10s", R.drawable.ic_forward) { seekBy(10_000) }.apply { background = glass(29) }
             playPause.background = glass(36)
-            addView(rewind, LinearLayout.LayoutParams(dp(58), dp(58)))
-            addView(channelButton(R.drawable.ic_channel_previous, "Previous channel", -1), LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginStart = dp(4) })
-            addView(playPause, LinearLayout.LayoutParams(dp(72), dp(72)).apply { marginStart = dp(4) })
-            addView(channelButton(R.drawable.ic_channel_next, "Next channel", 1), LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginStart = dp(4) })
-            addView(forward, LinearLayout.LayoutParams(dp(58), dp(58)).apply { marginStart = dp(4) })
+            addView(channelButton(R.drawable.ic_channel_previous, "Previous channel", -1), LinearLayout.LayoutParams(dp(32), dp(32)))
+            addView(playPause, LinearLayout.LayoutParams(dp(72), dp(72)).apply { marginStart = dp(24) })
+            addView(channelButton(R.drawable.ic_channel_next, "Next channel", 1), LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginStart = dp(24) })
         }
         val lock = touchButton("Lock", R.drawable.ic_lock) { controlsLocked = true; showMobileControls(false) }
         unlockControl = mobileText("Unlock", 14, bold = true).apply {
@@ -1195,6 +1192,26 @@ class PlayerActivity : Activity() {
         var x = 0f; var y = 0f; var origin = 0f; var initial = 0f
         var volume = false; var maximum = 1; var applied = -1
         var tracking = false; var swiping = false; var cancelled = false
+        var firstTapX = 0f
+        val taps = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent): Boolean = true
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                if (playerScreenStarted && !isFinishing && !controlsLocked && !panelOpen && !errorShown &&
+                    (Build.VERSION.SDK_INT < 26 || !isInPictureInPictureMode)) pv.performClick()
+                return true
+            }
+            override fun onDoubleTap(e: MotionEvent): Boolean { firstTapX = e.x; return true }
+            override fun onDoubleTapEvent(e: MotionEvent): Boolean {
+                if (e.actionMasked == MotionEvent.ACTION_UP && tracking && !swiping && !cancelled &&
+                    !controlsLocked && !panelOpen && !errorShown &&
+                    (Build.VERSION.SDK_INT < 26 || !isInPictureInPictureMode)) {
+                    videoDoubleTapSeekDelta(firstTapX, e.x, pv.width)?.let { delta ->
+                        if (player.isCurrentMediaItemSeekable) seekBy(delta)
+                    }
+                }
+                return true
+            }
+        }).apply { setIsLongpressEnabled(false) }
         pv.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -1202,10 +1219,12 @@ class PlayerActivity : Activity() {
                         (Build.VERSION.SDK_INT < 26 || !isInPictureInPictureMode)
                     swiping = false; cancelled = false
                     x = event.x; y = event.y; volume = x < v.width / 2f
+                    if (tracking) taps.onTouchEvent(event)
                     tracking
                 }
                 MotionEvent.ACTION_MOVE -> {
                     if (!tracking) return@setOnTouchListener false
+                    taps.onTouchEvent(event)
                     if (event.pointerCount != 1 || errorShown || panelOpen || controlsLocked) cancelled = true
                     if (cancelled) return@setOnTouchListener true
                     val dy = y - event.y; val dx = kotlin.math.abs(event.x - x)
@@ -1238,12 +1257,12 @@ class PlayerActivity : Activity() {
                     swipeIndicator.visibility = View.VISIBLE
                     true
                 }
-                MotionEvent.ACTION_POINTER_DOWN -> { cancelled = true; tracking }
+                MotionEvent.ACTION_POINTER_DOWN -> { cancelled = true; if (tracking) taps.onTouchEvent(event); tracking }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     if (!tracking) return@setOnTouchListener false
+                    taps.onTouchEvent(event)
                     tracking = false
                     if (swiping) ui.postDelayed(dismissSwipe, 450)
-                    else if (!cancelled && event.actionMasked == MotionEvent.ACTION_UP) v.performClick()
                     true
                 }
                 else -> tracking
