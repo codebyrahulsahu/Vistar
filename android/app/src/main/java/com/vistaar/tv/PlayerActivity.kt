@@ -270,8 +270,6 @@ class PlayerActivity : Activity() {
             addListener(object : Player.Listener {
                 override fun onPlayerError(e: PlaybackException) {
                     thumbnailReadyGeneration = -1; browseSnapshots?.pause()
-                    resolvingLive = false
-                    hideBuffering(true)
                     val http = e.cause as? HttpDataSource.InvalidResponseCodeException
                     RemoteLog.e("player error ${e.errorCodeName}: ${e.cause} uri=${http?.dataSpec?.uri?.let { it.host + it.path }}")
                     val replaying = replay
@@ -280,15 +278,25 @@ class PlayerActivity : Activity() {
                         else showError("Catch-up unavailable", "${replaying.title} can't be played back right now. Try watching live instead.")
                         return
                     }
-                    // Live token/edge expiry: re-resolve the URL a couple of times instead of dying.
-                    ready.remove(channels[index].id) // its URL may be what expired
-                    if (retries++ < 2) scheduleReconnect { tune(index) }
-                    else { Catalog.markBad(channels[index].id); showError("Playback error", "The stream stopped (${e.errorCodeName}). Check your connection and try again.") }
+                    // Keep the same buffering episode across errors and re-resolution attempts.
+                    ready.remove(channels[index].id)
+                    resolvingLive = true
+                    updateBuffering()
+                    retries = (retries + 1).coerceAtMost(10)
+                    scheduleReconnect { tune(index, retry = true) }
                 }
                 override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                     if (tracks.groups.any { group -> (0 until group.length).any { group.getTrackFormat(it).drmInitData != null } }) stopVideoRecording()
                     updateLabels(); applySavedAudio(); if (audioStatus() != "NO_AUDIO_TRACK") noAudio.visibility = View.GONE }
-                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { updateTouchControls(); updateBuffering(); syncBrowseSnapshots(); updatePipParams() }
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                    if (!playWhenReady && replay == null && resolvingLive) {
+                        cancelReconnect(); ++gen; resolvingLive = false; resumeRetryNeeded = true
+                    } else if (playWhenReady && replay == null && ::player.isInitialized && (resumeRetryNeeded || player.playerError != null)) {
+                        resumeRetryNeeded = false; resolvingLive = true; retries = 0
+                        updateBuffering(); scheduleReconnect { tune(index, retry = true) }
+                    }
+                    updateTouchControls(); updateBuffering(); syncBrowseSnapshots(); updatePipParams()
+                }
                 override fun onRenderedFirstFrame() {
                     if (resolvedGeneration == gen && replay == null) { thumbnailReadyGeneration = gen; syncBrowseSnapshots() }
                 }
@@ -299,6 +307,7 @@ class PlayerActivity : Activity() {
                     if (w.windowStartTimeMs > 0 && w.durationMs > 0) pendingResume = C.TIME_UNSET
                 }
                 override fun onPlaybackStateChanged(s: Int) {
+                    if (s == Player.STATE_READY && !resolvingLive) { cancelReconnect(); retries = 0 }
                     updateTouchControls(); updateBuffering(); updatePipParams()
                     if (s == Player.STATE_READY) { Catalog.clearBad(channels[index].id); ui.removeCallbacks(audioCheck); ui.postDelayed(audioCheck, 3_000) }
                     if (s == Player.STATE_READY && tuneAt != 0L) { RemoteLog.d("first frame ready ${System.currentTimeMillis() - tuneAt} ms after tune"); tuneAt = 0L }
@@ -430,10 +439,18 @@ class PlayerActivity : Activity() {
         }.show()
     }
 
+    private var resumeRetryNeeded = false
+    private var reconnectTask: Runnable? = null
+    private fun cancelReconnect() { reconnectTask?.let { ui.removeCallbacks(it) }; reconnectTask = null }
     private fun scheduleReconnect(restart: () -> Unit) {
-        setMeta("Reconnecting…"); reveal(true)
+        cancelReconnect()
         val generation = gen
-        ui.postDelayed({ if (generation == gen && !isFinishing && !isDestroyed) restart() }, 1000L * retries)
+        val task = Runnable {
+            reconnectTask = null
+            if (generation == gen && !isFinishing && !isDestroyed && ::player.isInitialized && player.playWhenReady) restart()
+        }
+        reconnectTask = task
+        ui.postDelayed(task, 1000L * retries.coerceIn(1, 10))
     }
 
     private fun touchLabel(text: String, size: Float = 13f) = TextView(this).apply {
@@ -1515,10 +1532,12 @@ class PlayerActivity : Activity() {
         if (past != null) tuneReplay(past) else tune(index, restore = false)
     }
 
-    private fun tune(i: Int, restore: Boolean = true) {
+    private fun tune(i: Int, restore: Boolean = true, retry: Boolean = false) {
+        cancelReconnect()
+        resumeRetryNeeded = false
         thumbnailReadyGeneration = -1
         browseSnapshots?.pause()
-        hideBuffering(true)
+        if (!retry) hideBuffering(true)
         if (restore) saveLivePosition(true)
         stopVideoRecording()
         ui.removeCallbacks(audioCheck); noAudio.visibility = View.GONE
@@ -1562,12 +1581,12 @@ class PlayerActivity : Activity() {
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    if (g == gen && ch.url.isEmpty() && Api.sessionExpired) { showError("Session expired", "Sign in again to watch your Jio channels."); askSignIn() }
-                    else if (g == gen) showError("Channel unavailable", when {
-                        ch.url.isNotEmpty() -> "${ch.name} can't be played right now. Free streams go offline often, so try another channel."
-                        Api.authFailed(e.message) -> "Couldn't renew your Jio session. Check your connection and try again."
-                        else -> "${ch.name} can't be played right now. It may not be part of your plan, or the broadcaster is off air."
-                    } + "\n(${e.message?.take(90)})")
+                    if (g == gen && player.playWhenReady && !isFinishing && !isDestroyed) {
+                        resolvingLive = true
+                        updateBuffering()
+                        retries = (retries + 1).coerceAtMost(10)
+                        scheduleReconnect { tune(index, retry = true) }
+                    }
                 }
             }
         }.start()
@@ -1645,9 +1664,11 @@ class PlayerActivity : Activity() {
     // Every exit path (back, "Back to channels", an error screen) ends here, so the caller's list can focus
     // whichever channel was actually left on -- the zapped-to one, not just the one originally tapped to get in.
     override fun finish() {
+        cancelReconnect()
         leavingForChannels = true
         updatePipParams()
         saveLivePosition(true)
+        ++gen
         stopVideoRecording()
         if (index in channels.indices) setResult(RESULT_OK, Intent().putExtra("id", channels[index].id))
         super.finish()
@@ -1693,5 +1714,5 @@ class PlayerActivity : Activity() {
         if (::touchControls.isInitialized) { ui.removeCallbacks(touchTick); ui.post(touchTick) }
         updateBuffering()
     }
-    override fun onDestroy() { if (pipReceiverRegistered) { unregisterReceiver(pipReceiver); pipReceiverRegistered = false }; if (wasInPip) { ++gen; if (::player.isInitialized) player.pause() }; xmltvScope.cancel(); ui.removeCallbacks(sleepExpiry); networkCallback?.let { runCatching { (getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(it) } }; networkCallback = null; browseSnapshots?.close(); browseSnapshots = null; browseAnimation?.cancel(); hideBuffering(true); super.onDestroy(); prefetcher.shutdownNow(); ui.removeCallbacksAndMessages(null); if (::player.isInitialized) player.release() }
+    override fun onDestroy() { cancelReconnect(); ++gen; if (pipReceiverRegistered) { unregisterReceiver(pipReceiver); pipReceiverRegistered = false }; if (wasInPip) { ++gen; if (::player.isInitialized) player.pause() }; xmltvScope.cancel(); ui.removeCallbacks(sleepExpiry); networkCallback?.let { runCatching { (getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(it) } }; networkCallback = null; browseSnapshots?.close(); browseSnapshots = null; browseAnimation?.cancel(); hideBuffering(true); super.onDestroy(); prefetcher.shutdownNow(); ui.removeCallbacksAndMessages(null); if (::player.isInitialized) player.release() }
 }
