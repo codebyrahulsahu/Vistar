@@ -32,8 +32,9 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
     private var player: ExoPlayer? = null
     private var muted = true
     private var fullPlayback = false
-    private var transportListener: ((Boolean) -> Unit)? = null
-    fun onTransportChanged(listener: (Boolean) -> Unit) { transportListener = listener }
+    private val transportListeners = mutableListOf<(Boolean) -> Unit>()
+    fun onTransportChanged(listener: (Boolean) -> Unit) { transportListeners.add(listener) }
+    private fun notifyTransport(playing: Boolean) { transportListeners.toList().forEach { it(playing) } }
     fun setMuted(value: Boolean) { muted = value; player?.volume = if (muted || (previewBeforePlay && !fullPlayback)) 0f else 1f }
     fun isPlaying(): Boolean = player?.isPlaying == true
     fun qualityHeights(): List<Int> = player?.currentTracks?.groups.orEmpty()
@@ -56,7 +57,7 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
                 .setMaxVideoSize(if (fullPlayback) Int.MAX_VALUE else maxWidth, if (fullPlayback) Int.MAX_VALUE else maxHeight).build()
             p.volume = if (fullPlayback && !muted) 1f else 0f
             current?.let { show(it, immediate = true) }
-            transportListener?.invoke(fullPlayback)
+            notifyTransport(fullPlayback)
             return fullPlayback
         }
         if (p.playWhenReady) p.pause() else p.play()
@@ -86,7 +87,7 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
                 player = np; np.volume = if (muted || (previewBeforePlay && !fullPlayback)) 0f else 1f; np.setVideoTextureView(tv)
                 np.trackSelectionParameters = np.trackSelectionParameters.buildUpon().setMaxVideoSize(if (previewBeforePlay && fullPlayback) Int.MAX_VALUE else maxWidth, if (previewBeforePlay && fullPlayback) Int.MAX_VALUE else maxHeight).build()
                 np.addListener(object : Player.Listener {
-                    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { transportListener?.invoke(if (previewBeforePlay) fullPlayback else playWhenReady) }
+                    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { notifyTransport(if (previewBeforePlay) fullPlayback else playWhenReady) }
                     override fun onRenderedFirstFrame() { RemoteLog.d("preview ok: ${current?.name}"); if (live == gen) view.animate().alpha(1f).setDuration(200).start() }
                     override fun onVideoSizeChanged(v: VideoSize) { if (v.height > 0) view.setAspectRatio(v.width * v.pixelWidthHeightRatio / v.height) }
                     override fun onPlayerError(e: PlaybackException) { RemoteLog.d("preview error ${e.errorCodeName} ${(e.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode ?: ""}: ${current?.name} (${current?.id})"); if (releaseOnError) release() else stop() }
@@ -106,9 +107,9 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
         player?.run { stop(); clearMediaItems() }
     }
 
-    fun release() { stop(); player?.release(); player = null; fullPlayback = false; transportListener?.invoke(false) }
+    fun release() { stop(); player?.release(); player = null; fullPlayback = false; notifyTransport(false) }
 
-    fun close() { release(); transportListener = null; pool.shutdownNow() }
+    fun close() { release(); transportListeners.clear(); pool.shutdownNow() }
 
     private companion object { const val DWELL_MS = 800L }
 }
@@ -185,4 +186,11 @@ internal fun inlinePreviewTransport(activity: Activity, player: PreviewPlayer, p
     }
     addView(play, LinearLayout.LayoutParams(activity.mobileDp(48), activity.mobileDp(48)).apply { marginStart = activity.mobileDp(12); marginEnd = activity.mobileDp(12) })
     addView(control(R.drawable.ic_channel_next, "Next channel", next), LinearLayout.LayoutParams(activity.mobileDp(44), activity.mobileDp(44)))
+}
+
+/** Discrete status outside the transport controls, visible only during low-quality preview. */
+internal fun previewHdHint(activity: Activity, player: PreviewPlayer): View = activity.mobileText("Tap Play for HD", 10, Color.WHITE, true).apply {
+    setPadding(activity.mobileDp(6), activity.mobileDp(3), activity.mobileDp(6), activity.mobileDp(3))
+    background = rr(0xB016191F.toInt(), activity.mobileDp(6))
+    player.onTransportChanged { playing -> visibility = if (playing) View.GONE else View.VISIBLE }
 }

@@ -56,7 +56,10 @@ internal class HomeInlinePlayer(private val activity: Activity, private val full
             (v as ImageView).setImageResource(if (muted) R.drawable.ic_preview_muted else R.drawable.ic_audio)
             v.contentDescription = if (muted) "Unmute" else "Mute"
         }
-        addView(inlinePreviewTransport(activity, preview, previous, next), FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        val transport = inlinePreviewTransport(activity, preview, previous, next)
+        addView(transport, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        addView(previewHdHint(activity, preview), FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(8), dp(34), 0, 0) })
+        previewAutoHide(this, transport)
         addView(LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), 0, dp(6), 0)
             addView(channelLogo, LinearLayout.LayoutParams(dp(32), dp(32)))
