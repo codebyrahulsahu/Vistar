@@ -18,6 +18,7 @@ internal class SignalBufferingOverlay(context: Context) : View(context) {
     private enum class State { IDLE, ENTERING, TEASING, PLAY_DEAD_KO }
     private var state = State.IDLE
     private var currentOffsetX = 0f
+    private var showWhenSized = false
     private var movement: ValueAnimator? = null
     private var walk: LocalWebp? = null
     private var tease: LocalWebp? = null
@@ -26,11 +27,17 @@ internal class SignalBufferingOverlay(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val redraw = Runnable { invalidate() }
 
-    init { visibility = GONE; isClickable = false; isFocusable = false }
+    // INVISIBLE still participates in layout; a GONE view has no viewport dimensions.
+    init { visibility = INVISIBLE; isClickable = false; isFocusable = false }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (showWhenSized && w > 0 && h > 0) show()
+    }
 
     fun show() {
         hide(true)
-        if (width <= 0 || height <= 0) return
+        if (width <= 0 || height <= 0) { showWhenSized = true; return }
         walk = LocalWebp(context, R.raw.gremlin_walk)
         state = State.ENTERING
         visibility = VISIBLE
@@ -69,13 +76,14 @@ internal class SignalBufferingOverlay(context: Context) : View(context) {
             invalidate()
             return
         }
+        showWhenSized = false
         state = State.IDLE
         movement?.cancel(); movement = null
         removeCallbacks(redraw)
         walk?.release(); walk = null
         tease?.release(); tease = null
         ko?.release(); ko = null
-        visibility = GONE
+        visibility = INVISIBLE
     }
 
     override fun onDraw(canvas: Canvas) {

@@ -86,6 +86,7 @@ class PlayerActivity : Activity() {
     private lateinit var bufferingOverlay: SignalBufferingOverlay
     private var playerScreenStarted = false
     private var bufferingRequested = false
+    private var resolvingLive = false
     private val showBuffering = Runnable {
         if (shouldShowBuffering()) bufferingOverlay.show()
     }
@@ -185,6 +186,7 @@ class PlayerActivity : Activity() {
             playWhenReady = true
             addListener(object : Player.Listener {
                 override fun onPlayerError(e: PlaybackException) {
+                    resolvingLive = false
                     hideBuffering(true)
                     val http = e.cause as? HttpDataSource.InvalidResponseCodeException
                     RemoteLog.e("player error ${e.errorCodeName}: ${e.cause} uri=${http?.dataSpec?.uri?.let { it.host + it.path }}")
@@ -254,8 +256,8 @@ class PlayerActivity : Activity() {
     private fun shouldShowBuffering(): Boolean = phone && ::bufferingOverlay.isInitialized &&
         ::player.isInitialized && playerScreenStarted && !isFinishing &&
         !(Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode) &&
-        replay == null && player.playWhenReady && player.playbackState == Player.STATE_BUFFERING &&
-        player.playerError == null && (!::errorCard.isInitialized || !errorShown)
+        replay == null && player.playWhenReady && (resolvingLive || player.playbackState == Player.STATE_BUFFERING) &&
+        (resolvingLive || player.playerError == null) && (!::errorCard.isInitialized || !errorShown)
 
     private fun updateBuffering() {
         if (shouldShowBuffering()) {
@@ -267,7 +269,7 @@ class PlayerActivity : Activity() {
             }
         } else {
             val resumed = ::player.isInitialized && playerScreenStarted && !isFinishing &&
-                replay == null && player.playWhenReady && player.playbackState == Player.STATE_READY &&
+                replay == null && !resolvingLive && player.playWhenReady && player.playbackState == Player.STATE_READY &&
                 player.playerError == null && (!::errorCard.isInitialized || !errorShown) &&
                 !(Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode)
             hideBuffering(!resumed)
@@ -827,6 +829,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun showError(t: String, m: String) {
+        resolvingLive = false
         hideBuffering(true)
         if (::swipeIndicator.isInitialized) { ui.removeCallbacks(dismissSwipe); swipeIndicator.visibility = View.GONE }
         val displayed = if (phone) m.replace(". Check your connection and try again.", ".\nCheck your connection and try again.") else m
@@ -1095,6 +1098,8 @@ class PlayerActivity : Activity() {
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setPreferredAudioLanguages(*prefer.toTypedArray()).build()
         }
         hideError(); lastId = ch.id; program = null; upcoming = null; replay = null
+        resolvingLive = true
+        updateBuffering()
         pendingResume = if (restore) LiveDiskCache.position(ch) else C.TIME_UNSET
         tuneAt = System.currentTimeMillis()
         if (audit) { ui.removeCallbacks(auditNext); ui.postDelayed(auditNext, 8_000) }
@@ -1110,6 +1115,7 @@ class PlayerActivity : Activity() {
                     resolvedGeneration = g
                     player.setMediaSource(Streams.source(ch, play, cur?.srno ?: 0, persistLive = true))
                     player.prepare()
+                    resolvingLive = false
                     updateBuffering()
                     showInfo()
                     prefetch(index + 1); prefetch(index - 1)
@@ -1129,6 +1135,7 @@ class PlayerActivity : Activity() {
 
     /** Plays a past programme's catch-up stream on the current channel, instead of resolving what's live. */
     private fun tuneReplay(p: Program) {
+        resolvingLive = false
         hideBuffering(true)
         saveLivePosition(true); pendingResume = C.TIME_UNSET
         stopVideoRecording()
