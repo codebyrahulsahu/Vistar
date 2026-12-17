@@ -104,6 +104,7 @@ open class FreeTvActivity : Activity() {
             if (mobile) {
                 val transport = inlinePreviewTransport(this@FreeTvActivity, pp, { stepPreview(-1) }, { stepPreview(1) })
                 addView(transport, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+                addView(previewHdHint(this@FreeTvActivity, pp), FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(mobileDp(4), mobileDp(30), 0, 0) })
                 previewAutoHide(this, mute, watchBtn, transport)
             }
         }

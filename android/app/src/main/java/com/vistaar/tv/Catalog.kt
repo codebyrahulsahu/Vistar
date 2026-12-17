@@ -111,6 +111,9 @@ object Catalog {
     fun recents(): List<Channel> = recentIds().mapNotNull { id ->
         if (id < 0) Free.shown.firstOrNull { it.id == id } else all.firstOrNull { it.id == id && it.id in playable }
     }
+    fun removeRecent(id: Long) {
+        Store.prefs.edit().putString("recent", recentIds().filter { it != id }.joinToString(",")).apply()
+    }
     fun clearRecents() { Store.prefs.edit().remove("recent").apply() }
 
     /** One number space shared by Jio and free channels, in their existing catalogue order. */

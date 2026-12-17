@@ -52,8 +52,6 @@ class HomeActivity : Activity() {
     private lateinit var heroStart: TextView
     private lateinit var heroEnd: TextView
     private lateinit var heroBar: Bar
-    private lateinit var watchBtn: View
-    private lateinit var favIcon: ImageView
     private lateinit var recent: Section
     private lateinit var favs: Section
     private val catRows = ArrayList<Section>()
@@ -116,23 +114,11 @@ class HomeActivity : Activity() {
         heroDesc = txt("", 24, N.TEXT2).apply { maxLines = 3; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(0f, 1.3f) }
         heroStart = txt("", 18, N.MUTED, mono = true); heroEnd = txt("", 18, N.MUTED, mono = true)
         heroBar = Bar(this, px(3))
-        watchBtn = LinearLayout(this).apply {
-            gravity = Gravity.CENTER; focusSkin(px(14), N.FILL, 1.06f); setPadding(px(36), 0, px(36), 0)
-            addView(icon(R.drawable.ic_play, 24, N.TEXT, "p"), LinearLayout.LayoutParams(px(24), px(24)))
-            addView(txt("Watch Live", 24, N.TEXT, 600, tag = "p"), LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(14) })
-            setOnClickListener { heroCh?.let { play(it) } }
-        }
         val guideBtn = LinearLayout(this).apply {
             gravity = Gravity.CENTER; focusSkin(px(14), N.FILL, 1.06f); setPadding(px(32), 0, px(32), 0)
             addView(icon(R.drawable.ic_guide, 24, N.TEXT, "p"), LinearLayout.LayoutParams(px(24), px(24)))
             addView(txt("Guide", 24, N.TEXT, 500, tag = "p"), LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(14) })
             setOnClickListener { goTo(GuideActivity::class.java) }
-        }
-        favIcon = icon(R.drawable.ic_star_outline, 28, N.TEXT, "p")
-        val favBtn = FrameLayout(this).apply {
-            focusSkin(px(34), N.FILL, 1.06f); contentDescription = "Toggle favourite"
-            addView(favIcon, FrameLayout.LayoutParams(px(28), px(28), Gravity.CENTER))
-            setOnClickListener { heroCh?.let { Catalog.toggleFav(it.id); bindFav(it); refreshRows(true) } }
         }
         hero = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; noClip()
@@ -155,9 +141,7 @@ class HomeActivity : Activity() {
             }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(22) })
             addView(LinearLayout(context).apply {
                 gravity = Gravity.CENTER_VERTICAL; noClip()
-                addView(watchBtn, LinearLayout.LayoutParams(-2, px(68)))
-                if (Store.loggedIn) addView(guideBtn, LinearLayout.LayoutParams(-2, px(68)).apply { marginStart = px(32) })
-                addView(favBtn, LinearLayout.LayoutParams(px(68), px(68)).apply { marginStart = px(20) })
+                if (Store.loggedIn) addView(guideBtn, LinearLayout.LayoutParams(-2, px(68)))
             }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(32) })
         }
 
@@ -220,9 +204,6 @@ class HomeActivity : Activity() {
             heroSub.textSize = 15f
             heroDesc.layoutParams.width = ViewGroup.LayoutParams.MATCH_PARENT
             heroDesc.textSize = 14f
-            watchBtn.layoutParams.height = dp(48)
-            (watchBtn as ViewGroup).getChildAt(1).let { (it as TextView).textSize = 15f }
-            favBtn.layoutParams.width = dp(48); favBtn.layoutParams.height = dp(48)
         }
 
         scroll = ScrollView(this).apply {
@@ -266,7 +247,7 @@ class HomeActivity : Activity() {
             if (homeOrientation.canDetectOrientation()) homeOrientation.enable()
         }
         val pending = lastPlayedId; val pendingRow = lastPlayedRow; lastPlayedId = null; lastPlayedRow = null
-        if (!fromTab && (pending == null || !focusChannel(pending, pendingRow))) watchBtn.requestFocus()
+        if (!fromTab && (pending == null || !focusChannel(pending, pendingRow))) scroll.requestFocus()
         if (phone) resumeMobileTab(scroll)
     }
 
@@ -300,11 +281,11 @@ class HomeActivity : Activity() {
     override fun onNewIntent(i: Intent?) {
         super.onNewIntent(i)
         if (i != null) setIntent(i)
-        if (!isMobileTabIntent()) { scroll.scrollTo(0, 0); watchBtn.requestFocus() }
+        if (!isMobileTabIntent()) { scroll.scrollTo(0, 0); scroll.requestFocus() }
     }
 
     @Deprecated("Deprecated in Java")
-    override fun onBackPressed() { if (scroll.scrollY > 0) { scroll.smoothScrollTo(0, 0); watchBtn.requestFocus() } else confirmExit() }
+    override fun onBackPressed() { if (scroll.scrollY > 0) { scroll.smoothScrollTo(0, 0); scroll.requestFocus() } else confirmExit() }
 
     private fun goLogin() { startActivity(Intent(this, SplashActivity::class.java)); finish() }
 
@@ -370,7 +351,6 @@ class HomeActivity : Activity() {
             s.seeAll?.visibility = if (s.all.isEmpty()) View.GONE else View.VISIBLE
             if (r == null) show(s, "", emptyList()) else show(s, "${GENRES.getValue(r.first)}  ·  ${r.second.size} channels", r.second.take(14))
         }
-        heroCh?.let { bindFav(it) }
     }
 
     private var forceRows = false
@@ -386,12 +366,6 @@ class HomeActivity : Activity() {
         s.box.visibility = if (list.isEmpty()) View.GONE else View.VISIBLE
     }
 
-    private fun bindFav(ch: Channel) {
-        val fav = Catalog.isFav(ch.id)
-        favIcon.setImageResource(if (fav) R.drawable.ic_star else R.drawable.ic_star_outline)
-        favIcon.tag = if (fav) "a" else "p"; favIcon.setColorFilter(if (fav) (if (phone) N.LIVE else N.ACCENT) else N.TEXT)
-    }
-
     private fun bindHero(ch: Channel) {
         backdrop.setStyle(ch.id.toInt()); heroLogo.bind(ch); homeProgram = null
         if (phone) homePlayer.bind(ch, start = homeForeground)
@@ -403,7 +377,6 @@ class HomeActivity : Activity() {
         val noGuide = ch.id < 0 && Catalog.twinOf(ch.id) == null // a free channel with no Jio twin has nothing to show
         if (noGuide) heroDesc.text = "Free channel: it has no programme guide."
         heroBar.visibility = if (noGuide) View.INVISIBLE else View.VISIBLE
-        bindFav(ch)
         Epg.load(ch.id) { list ->
             if (heroCh?.id != ch.id) return@load
             val p = Epg.now(list) ?: return@load

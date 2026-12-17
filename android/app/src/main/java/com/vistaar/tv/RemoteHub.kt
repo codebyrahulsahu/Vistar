@@ -203,7 +203,7 @@ class App : Application() {
             override fun onActivityCreated(activity: Activity, state: Bundle?) {
                 val mobile = activity.resources.configuration.smallestScreenWidthDp < 600 &&
                     activity.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN)
-                if (mobile && activity !is PlayerActivity) activity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                if (mobile && activity !is PlayerActivity && activity !is GuideActivity) activity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             }
             override fun onActivityStarted(activity: Activity) = Unit
             override fun onActivityResumed(activity: Activity) = Unit

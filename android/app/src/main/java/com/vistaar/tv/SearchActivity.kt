@@ -5,6 +5,11 @@ import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.Build
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.content.pm.PackageManager
 import android.text.Editable
 import android.text.InputFilter
 import android.text.TextWatcher
@@ -32,6 +37,10 @@ class SearchActivity : Activity(), RemoteText {
     private lateinit var results: RecyclerView
     private lateinit var adapter: Results
     private var query = ""
+    private var recognizer: SpeechRecognizer? = null
+    private var listening = false
+    private val voicePermissionRequest = 312
+
     private var openKeyboard = true
     private var downloadInfo: LiveData<WorkInfo?>? = null
     private var downloadObserver: Observer<WorkInfo?>? = null
@@ -50,6 +59,9 @@ class SearchActivity : Activity(), RemoteText {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(N.BG) }
         val brand = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), 0, dp(12), 0)
+            addView(icon(R.drawable.ic_left, 24, N.TEXT).apply {
+                setPadding(dp(9), dp(9), dp(9), dp(9)); contentDescription = "Back"; setOnClickListener { finish() }
+            }, LinearLayout.LayoutParams(dp(44), dp(44)))
             addView(BrandMark(context), LinearLayout.LayoutParams(dp(27), dp(27)))
             addView(label("Vistaar", 20).apply { setPadding(dp(8), 0, 0, 0) }, LinearLayout.LayoutParams(0, -2, 1f))
             addView(icon(R.drawable.ic_settings, 24, N.TEXT).apply {
@@ -97,6 +109,10 @@ class SearchActivity : Activity(), RemoteText {
             addView(icon(R.drawable.ic_search, 20, N.MUTED), LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(10) })
             addView(input, LinearLayout.LayoutParams(0, -1, 1f))
             addView(clearQuery, LinearLayout.LayoutParams(dp(44), -1))
+            addView(icon(R.drawable.ic_mic, 24, N.TEXT).apply {
+                setPadding(dp(10), dp(10), dp(10), dp(10)); contentDescription = "Voice search"
+                setOnClickListener { startVoiceSearch() }
+            }, LinearLayout.LayoutParams(dp(44), -1))
             addView(label("Guide", 13, N.TEXT).apply {
                 gravity = Gravity.CENTER; setPadding(dp(10), 0, dp(10), 0); background = rr(N.SURFACE2, dp(10))
                 contentDescription = "Open Guide"
@@ -135,7 +151,7 @@ class SearchActivity : Activity(), RemoteText {
         if (!::input.isInitialized) return
         Catalog.onChange = { update() }; Catalog.start(false); update()
     }
-    override fun onPause() { super.onPause(); Catalog.onChange = null; if (::input.isInitialized) hideKeyboard() }
+    override fun onPause() { super.onPause(); Catalog.onChange = null; stopVoiceSearch(); if (::input.isInitialized) hideKeyboard() }
     override fun onSaveInstanceState(out: Bundle) { out.putString("query", query); super.onSaveInstanceState(out) }
     override fun onRemoteText(s: String) { if (::input.isInitialized) setQuery(s.take(40)) }
 
@@ -168,9 +184,57 @@ class SearchActivity : Activity(), RemoteText {
     }
 
     override fun onDestroy() {
+        stopVoiceSearch()
         downloadObserver?.let { downloadInfo?.removeObserver(it) }
         downloadObserver = null; downloadInfo = null
         super.onDestroy()
+    }
+
+    private fun stopVoiceSearch() {
+        listening = false
+        recognizer?.cancel(); recognizer?.destroy(); recognizer = null
+        if (::input.isInitialized) input.hint = "Search channels, shows, sports…"
+    }
+
+    private fun startVoiceSearch() {
+        if (listening) { stopVoiceSearch(); return }
+        if (Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
+            Toast.makeText(this, "On-device voice search is unavailable", Toast.LENGTH_SHORT).show(); return
+        }
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), voicePermissionRequest); return
+        }
+        hideKeyboard()
+        try {
+            val speech = SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+            recognizer = speech; listening = true; input.hint = "Listening…"
+            speech.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) = Unit
+                override fun onBeginningOfSpeech() = Unit
+                override fun onRmsChanged(rmsdB: Float) = Unit
+                override fun onBufferReceived(buffer: ByteArray?) = Unit
+                override fun onEndOfSpeech() = Unit
+                override fun onError(error: Int) {
+                    if (!listening) return
+                    stopVoiceSearch(); Toast.makeText(this@SearchActivity, "Voice search unavailable or no speech heard", Toast.LENGTH_SHORT).show()
+                }
+                override fun onResults(results: Bundle?) {
+                    if (!listening) return
+                    val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                    stopVoiceSearch(); if (!text.isNullOrBlank()) setQuery(normalizeVoiceNumber(text).take(40))
+                }
+                override fun onPartialResults(partialResults: Bundle?) = Unit
+                override fun onEvent(eventType: Int, params: Bundle?) = Unit
+            })
+            speech.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true))
+        } catch (_: Exception) { stopVoiceSearch(); Toast.makeText(this, "On-device voice search is unavailable", Toast.LENGTH_SHORT).show() }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == voicePermissionRequest && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startVoiceSearch()
     }
 
     private fun showKeyboard() {
@@ -196,7 +260,7 @@ class SearchActivity : Activity(), RemoteText {
         val numberById = if (numberQuery == null) emptyMap() else
             Catalog.numberedChannels().mapIndexed { i, ch -> ch.id to i + 1 }.toMap()
         // Keep existing matching and suggestion order; the Trending heading is a display label only.
-        adapter.items = if (query.isBlank()) Catalog.favourites().ifEmpty { Catalog.recents() }.ifEmpty { playable.take(9) }
+        adapter.items = if (query.isBlank()) Catalog.recents()
             else (playable + Catalog.freeChannels()).filter { it.name.contains(query.trim(), ignoreCase = true) || Catalog.label(it).contains(query.trim(), ignoreCase = true) || (numberQuery != null && searchMatchesChannelNumber(numberQuery, numberById[it.id] ?: 0)) }
         adapter.notifyDataSetChanged()
     }
@@ -223,9 +287,13 @@ class SearchActivity : Activity(), RemoteText {
             row.addView(LinearLayout(this@SearchActivity).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(label(Catalog.label(c), 13).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
-                addView(label(if (c.url.isNotEmpty()) Free.catName(c.lang) else GENRES[c.cat] ?: langName(c.lang), 11, N.MUTED).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+                addView(label((if (c.id < 0) "TV" else "Jio TV") + (if (c.hd) " · HD" else "") + " · LIVE", 11, N.MUTED).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(7); marginEnd = dp(3) })
-            row.addView(icon(R.drawable.ic_right, 14, N.MUTED), LinearLayout.LayoutParams(dp(13), dp(13)))
+            if (query.isBlank()) row.addView(icon(R.drawable.ic_close, 18, N.MUTED).apply {
+                setPadding(dp(8), dp(8), dp(8), dp(8)); contentDescription = "Remove ${Catalog.label(c)} from recently watched"
+                setOnClickListener { Catalog.removeRecent(c.id); update() }
+            }, LinearLayout.LayoutParams(dp(40), dp(40)))
+            else row.addView(icon(R.drawable.ic_right, 14, N.MUTED), LinearLayout.LayoutParams(dp(13), dp(13)))
             row.isFocusable = true; row.setOnClickListener { open(c) }; row.setOnLongClickListener { Catalog.toggleFav(c.id); update(); true }
         }
     }
@@ -259,9 +327,17 @@ class SearchActivity : Activity(), RemoteText {
                 }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
             }
         }
-        root.addView(label(if (query.isBlank()) "Trending Searches" else "Channels  ·  ${adapter.items.size}", 16).apply {
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        root.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(label(if (query.isBlank()) "Recently Watched" else "Channels  ·  ${adapter.items.size}", 16).apply {
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            if (query.isBlank() && adapter.items.isNotEmpty()) addView(label("Clear All", 13, N.TEXT2).apply {
+                gravity = Gravity.CENTER; minHeight = dp(44); contentDescription = "Clear recently watched"
+                setOnClickListener { Catalog.clearRecents(); update() }
+            }, LinearLayout.LayoutParams(-2, dp(44)))
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12); bottomMargin = dp(4) })
+        if (query.isBlank() && adapter.items.isEmpty()) root.addView(label("No recently watched channels", 14, N.MUTED))
         if (query.isNotBlank() && adapter.items.isEmpty()) root.addView(label(
             if (Catalog.scanning) "No match yet. Still checking which channels your plan includes." else "No matches for “${query.trim()}”. Try a channel name.", 14, N.MUTED))
     }

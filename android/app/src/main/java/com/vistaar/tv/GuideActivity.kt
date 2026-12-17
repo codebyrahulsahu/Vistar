@@ -46,6 +46,7 @@ class GuideActivity : Activity() {
     /** A programme block in a row; [p] is null for the "no schedule" placeholder that keeps the row focusable. */
     private class Blk(val view: View, val p: Program?, val b: Timeline.Block?)
 
+    private var mobileGuide: MobileGuide? = null
     private lateinit var header: Header
     private lateinit var list: RecyclerView
     private lateinit var pArt: ArtView
@@ -76,6 +77,12 @@ class GuideActivity : Activity() {
         super.onCreate(b)
         Store.init(this)
         if (!Store.hasAccess) { startActivity(Intent(this, SplashActivity::class.java)); finish(); return }
+        val useMobileGuide = resources.configuration.smallestScreenWidthDp < 600 &&
+            packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN)
+        if (useMobileGuide) {
+            mobileGuide = MobileGuide(this).also { setContentView(it.view) }
+            return
+        }
         header = Header(this, GuideActivity::class.java)
         winStart = Timeline.openStart(System.currentTimeMillis(), 0)
 
@@ -162,12 +169,13 @@ class GuideActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (!Store.hasAccess) return
+        mobileGuide?.let { guide -> Catalog.onChange = { guide.refresh() }; Catalog.start(false); guide.refresh(); return }
         Catalog.onChange = { header.update(); refresh() }
         Catalog.start(false); refresh()
         selected?.let { previewChannel(it) }
     }
 
-    override fun onPause() { super.onPause(); Catalog.onChange = null; pp.release(); previewId = -1L } // many TVs have one decoder: free it for the player
+    override fun onPause() { super.onPause(); Catalog.onChange = null; if (mobileGuide == null) pp.release(); previewId = -1L } // many TVs have one decoder: free it for the player
 
     // ---------------------------------------------------------------- data
 

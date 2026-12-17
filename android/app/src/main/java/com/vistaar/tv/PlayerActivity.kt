@@ -463,7 +463,10 @@ class PlayerActivity : Activity() {
         }
         if (phone) registerDataSaverNetwork()
         audit = intent.getBooleanExtra("audit", false)
-        pv = PlayerView(this).apply { useController = false; setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER); player = this@PlayerActivity.player }
+        pv = PlayerView(this).apply {
+            useController = false; setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER); player = this@PlayerActivity.player
+            subtitleView?.setBottomPaddingFraction(.18f)
+        }
         buildOverlay(); buildPanel(); buildError()
         if (phone) {
             buildTouchControls()
@@ -1600,6 +1603,7 @@ class PlayerActivity : Activity() {
                     setOnClickListener { select(); qualityPopup?.dismiss(); updateLabels() }
                 }, LinearLayout.LayoutParams(-1, dp(44)))
             }
+            row("Captions", "Stream subtitles", false, false) { chooseStreamCaptions() }
             row("Lock", "", false, false) { controlsLocked = true; showMobileControls(false) }
             row("Sleep Timer", sleepTimerLabel(), false, false) { chooseSleepTimer() }
             if (canFloat) row("Picture-in-Picture", "", false, false) { enterFloatingPlayer() }
@@ -1626,6 +1630,17 @@ class PlayerActivity : Activity() {
             setOnDismissListener { resetMobileAutoHide() }
             showAsDropDown(anchor, 0, dp(6), Gravity.END)
         }
+    }
+
+    /** Only selects subtitle tracks carried by the stream; no speech recognition or translation is implied. */
+    private fun chooseStreamCaptions() {
+        AlertDialog.Builder(this).setTitle("Stream captions")
+            .setItems(arrayOf("Off", "Hindi (if available)", "English (if available)")) { _, which ->
+                val params = player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, which == 0)
+                if (which != 0) params.setPreferredTextLanguage(if (which == 1) "hi" else "en")
+                player.trackSelectionParameters = params.build()
+            }.show()
     }
 
     private fun openQuality() {
