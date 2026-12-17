@@ -83,6 +83,12 @@ class PlayerActivity : Activity() {
     private val portraitPlayer get() = phone && portraitMode
     private lateinit var phoneRoot: LinearLayout
     private lateinit var videoStage: FrameLayout
+    private lateinit var bufferingOverlay: SignalBufferingOverlay
+    private var playerScreenStarted = false
+    private var bufferingRequested = false
+    private val showBuffering = Runnable {
+        if (shouldShowBuffering()) bufferingOverlay.show()
+    }
     private lateinit var landscapeControls: FrameLayout
     private lateinit var portraitControls: FrameLayout
     private lateinit var portraitDetails: android.widget.ScrollView
@@ -179,6 +185,7 @@ class PlayerActivity : Activity() {
             playWhenReady = true
             addListener(object : Player.Listener {
                 override fun onPlayerError(e: PlaybackException) {
+                    hideBuffering(true)
                     val http = e.cause as? HttpDataSource.InvalidResponseCodeException
                     RemoteLog.e("player error ${e.errorCodeName}: ${e.cause} uri=${http?.dataSpec?.uri?.let { it.host + it.path }}")
                     val replaying = replay
@@ -195,7 +202,7 @@ class PlayerActivity : Activity() {
                 override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                     if (tracks.groups.any { group -> (0 until group.length).any { group.getTrackFormat(it).drmInitData != null } }) stopVideoRecording()
                     updateLabels(); applySavedAudio(); if (audioStatus() != "NO_AUDIO_TRACK") noAudio.visibility = View.GONE }
-                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { updateTouchControls() }
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { updateTouchControls(); updateBuffering() }
                 override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
                     if (pendingResume == C.TIME_UNSET || resolvedGeneration != gen || timeline.isEmpty || !this@PlayerActivity.player.isCurrentMediaItemLive) return
                     val w = timeline.getWindow(this@PlayerActivity.player.currentMediaItemIndex, androidx.media3.common.Timeline.Window())
@@ -203,7 +210,7 @@ class PlayerActivity : Activity() {
                     if (w.windowStartTimeMs > 0 && w.durationMs > 0) pendingResume = C.TIME_UNSET
                 }
                 override fun onPlaybackStateChanged(s: Int) {
-                    updateTouchControls()
+                    updateTouchControls(); updateBuffering()
                     if (s == Player.STATE_READY) { Catalog.clearBad(channels[index].id); ui.removeCallbacks(audioCheck); ui.postDelayed(audioCheck, 3_000) }
                     if (s == Player.STATE_READY && tuneAt != 0L) { RemoteLog.d("first frame ready ${System.currentTimeMillis() - tuneAt} ms after tune"); tuneAt = 0L }
                 }
@@ -214,7 +221,7 @@ class PlayerActivity : Activity() {
             override fun onAudioSinkError(t: AnalyticsListener.EventTime, e: Exception) { RemoteLog.w("audio sink error on ${channels[index].name}: $e") }
         })
         audit = intent.getBooleanExtra("audit", false)
-        pv = PlayerView(this).apply { useController = false; player = this@PlayerActivity.player }
+        pv = PlayerView(this).apply { useController = false; setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER); player = this@PlayerActivity.player }
         buildOverlay(); buildPanel(); buildError()
         if (phone) {
             buildTouchControls()
@@ -242,6 +249,27 @@ class PlayerActivity : Activity() {
             intent.getStringExtra("replayShowtime") ?: "", intent.getLongExtra("replayStart", 0),
             intent.getLongExtra("replayEnd", 0), intent.getStringExtra("replayDesc") ?: "", catchup = true))
         else tune(index)
+    }
+
+    private fun shouldShowBuffering(): Boolean = phone && ::bufferingOverlay.isInitialized &&
+        ::player.isInitialized && playerScreenStarted && !isFinishing &&
+        !(Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode) &&
+        replay == null && player.playWhenReady && player.playbackState == Player.STATE_BUFFERING &&
+        player.playerError == null && (!::errorCard.isInitialized || !errorShown)
+
+    private fun updateBuffering() {
+        if (shouldShowBuffering()) {
+            if (!bufferingRequested) {
+                bufferingRequested = true
+                ui.postDelayed(showBuffering, 1200)
+            }
+        } else hideBuffering(!::player.isInitialized || !player.playWhenReady || player.playerError != null)
+    }
+
+    private fun hideBuffering(immediate: Boolean) {
+        bufferingRequested = false
+        ui.removeCallbacks(showBuffering)
+        if (::bufferingOverlay.isInitialized) bufferingOverlay.hide(immediate)
     }
 
     private fun scheduleReconnect(restart: () -> Unit) {
@@ -369,6 +397,8 @@ class PlayerActivity : Activity() {
             }
         }.apply {
             addView(pv, FrameLayout.LayoutParams(-1, -1))
+            bufferingOverlay = SignalBufferingOverlay(context)
+            addView(bufferingOverlay, FrameLayout.LayoutParams(-1, -1))
             addView(swipeIndicator, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
             addView(mobileHeader, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply { setMargins(dp(8), dp(8), dp(8), 0) })
             addView(centerControls, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
@@ -543,6 +573,7 @@ class PlayerActivity : Activity() {
 
     override fun onPictureInPictureModeChanged(active: Boolean, config: android.content.res.Configuration) {
         super.onPictureInPictureModeChanged(active, config)
+        if (active) hideBuffering(true) else updateBuffering()
         showMobileControls(!active, allowUnlock = !active)
         if (active && ::swipeIndicator.isInitialized) { ui.removeCallbacks(dismissSwipe); swipeIndicator.visibility = View.GONE }
         if (active) { ui.removeCallbacks(hide); hud.visibility = View.GONE; panel.visibility = View.GONE; noAudio.visibility = View.GONE }
@@ -788,6 +819,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun showError(t: String, m: String) {
+        hideBuffering(true)
         if (::swipeIndicator.isInitialized) { ui.removeCallbacks(dismissSwipe); swipeIndicator.visibility = View.GONE }
         val displayed = if (phone) m.replace(". Check your connection and try again.", ".\nCheck your connection and try again.") else m
         errTitle.text = t; errMsg.text = if (phone && '\n' in displayed) android.text.SpannableString(displayed).apply {
@@ -1038,6 +1070,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun tune(i: Int, restore: Boolean = true) {
+        hideBuffering(true)
         if (restore) saveLivePosition(true)
         stopVideoRecording()
         ui.removeCallbacks(audioCheck); noAudio.visibility = View.GONE
@@ -1087,6 +1120,7 @@ class PlayerActivity : Activity() {
 
     /** Plays a past programme's catch-up stream on the current channel, instead of resolving what's live. */
     private fun tuneReplay(p: Program) {
+        hideBuffering(true)
         saveLivePosition(true); pendingResume = C.TIME_UNSET
         stopVideoRecording()
         ui.removeCallbacks(audioCheck); noAudio.visibility = View.GONE
@@ -1172,6 +1206,7 @@ class PlayerActivity : Activity() {
     }
 
     override fun onStop() {
+        playerScreenStarted = false; hideBuffering(true)
         saveLivePosition(true)
         stopVideoRecording()
         super.onStop(); ui.removeCallbacks(touchTick)
@@ -1181,8 +1216,10 @@ class PlayerActivity : Activity() {
     }
     override fun onStart() {
         super.onStart()
+        playerScreenStarted = true
         if (::player.isInitialized && resumeAfterBackground) { resumeAfterBackground = false; player.play() }
         if (::touchControls.isInitialized) { ui.removeCallbacks(touchTick); ui.post(touchTick) }
+        updateBuffering()
     }
-    override fun onDestroy() { super.onDestroy(); prefetcher.shutdownNow(); ui.removeCallbacksAndMessages(null); if (::player.isInitialized) player.release() }
+    override fun onDestroy() { hideBuffering(true); super.onDestroy(); prefetcher.shutdownNow(); ui.removeCallbacksAndMessages(null); if (::player.isInitialized) player.release() }
 }
