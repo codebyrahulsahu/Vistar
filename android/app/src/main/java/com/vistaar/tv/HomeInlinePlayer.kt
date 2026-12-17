@@ -90,7 +90,6 @@ internal class HomeInlinePlayer(private val activity: Activity, private val full
                 v.contentDescription = if (preview.toggleFit()) "Zoom video" else "Fit video"
             }, LinearLayout.LayoutParams(dp(36), dp(38)))
             addView(inlineChannelPad(activity, preview, numberSelect), LinearLayout.LayoutParams(dp(36), dp(38)))
-            addView(icon(R.drawable.ic_captions, "Stream captions") { showInlineCaptionsMenu(activity, it, preview) }, LinearLayout.LayoutParams(dp(36), dp(38)))
             addView(sound, LinearLayout.LayoutParams(dp(36), dp(38)))
             addView(icon(R.drawable.ic_fullscreen, "Full screen") { fullscreen() }, LinearLayout.LayoutParams(dp(36), dp(38)))
         }
