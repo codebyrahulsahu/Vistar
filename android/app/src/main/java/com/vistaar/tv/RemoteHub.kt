@@ -197,5 +197,5 @@ object RemoteHub {
 
 /** Application class: lets [RemoteHub] know which screen is in front. */
 class App : Application() {
-    override fun onCreate() { super.onCreate(); RemoteHub.track(this) }
+    override fun onCreate() { super.onCreate(); Store.init(this); RemoteHub.track(this); EpgSync.schedule(this) }
 }

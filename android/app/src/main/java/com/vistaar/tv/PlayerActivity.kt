@@ -2,6 +2,18 @@ package com.vistaar.tv
 
 import android.app.Activity
 import android.app.AlertDialog
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -120,6 +132,9 @@ class PlayerActivity : Activity() {
     private lateinit var detailEpgRow: LinearLayout
     private lateinit var detailEpgText: TextView
     private lateinit var reminderBell: ImageView
+    private val xmltvScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var xmltvJob: Job? = null
+    private var xmltvWindow = XmltvWindow(null, null)
     private var pendingShowReminder: Pair<Long, Program>? = null
     private val reminderPermissionCode = 806
     private lateinit var detailDescription: TextView
@@ -793,7 +808,7 @@ class PlayerActivity : Activity() {
         if (requestCode == reminderPermissionCode) {
             val pending = pendingShowReminder; pendingShowReminder = null
             if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED && pending != null &&
-                channels.getOrNull(index)?.id == pending.first && upcoming?.start == pending.second.start) {
+                channels.getOrNull(index)?.id == pending.first && epgNext()?.start == pending.second.start) {
                 scheduleShowReminder(pending.first, pending.second)
             }
         }
@@ -849,11 +864,32 @@ class PlayerActivity : Activity() {
         if (active) { ui.removeCallbacks(hide); hud.visibility = View.GONE; panel.visibility = View.GONE; noAudio.visibility = View.GONE }
     }
 
+    private fun observeXmltv(ch: Channel) {
+        xmltvJob?.cancel()
+        xmltvWindow = XmltvWindow(null, null)
+        if (!phone || ch.id >= 0) return // Jio channels retain their existing native guide.
+        xmltvJob = xmltvScope.launch {
+            try {
+                val dao = withContext(Dispatchers.IO) { XmltvDatabase.get(applicationContext).programmes() }
+                val clock = flow { while (true) { emit(System.currentTimeMillis()); delay(30_000) } }
+                dao.observe(ch.id).combine(clock) { entries, now ->
+                    selectXmltvWindow(entries.map { Program(0, it.title, "", it.startTimeMs, it.stopTimeMs, it.description) }, now)
+                }.flowOn(Dispatchers.Default).collect { window ->
+                    if (channels.getOrNull(index)?.id == ch.id) { xmltvWindow = window; updateEpgRow(ch) }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { android.util.Log.d("XmltvSync", "Cached schedule unavailable") }
+        }
+    }
+
+    private fun epgCurrent(): Program? = if (channels.getOrNull(index)?.id?.let { it < 0 } == true) xmltvWindow.current else program
+    private fun epgNext(): Program? = if (channels.getOrNull(index)?.id?.let { it < 0 } == true) xmltvWindow.next else upcoming
+
     private fun updateEpgRow(ch: Channel) {
         if (!::detailEpgRow.isInitialized) return
         val now = System.currentTimeMillis()
-        val current = program?.takeIf { replay == null && now in it.start until it.end }
-        val next = upcoming?.takeIf { replay == null && it.start > now }
+        val current = epgCurrent()?.takeIf { replay == null && now in it.start until it.end }
+        val next = epgNext()?.takeIf { replay == null && it.start > now }
         val parts = listOfNotNull(current?.let { "Now: ${it.title}" }, next?.let { "Next: ${it.title} (${fmt(it.start)})" })
         detailEpgRow.visibility = if (parts.isEmpty()) View.GONE else View.VISIBLE
         detailEpgText.text = parts.joinToString(" · ")
@@ -865,7 +901,7 @@ class PlayerActivity : Activity() {
 
     private fun toggleShowReminder() {
         val ch = channels.getOrNull(index) ?: return
-        val show = upcoming?.takeIf { replay == null } ?: return
+        val show = epgNext()?.takeIf { replay == null } ?: return
         if (ShowReminders.contains(this, ch.id, show.start)) {
             ShowReminders.cancel(this, ch.id, show.start); updateEpgRow(ch); return
         }
@@ -1394,6 +1430,7 @@ class PlayerActivity : Activity() {
         index = (i + channels.size) % channels.size
         refreshBrowseChannels()
         val ch = channels[index]; val g = ++gen
+        observeXmltv(ch)
         if (ch.id != lastId) {
             retries = 0
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO).clearOverridesOfType(C.TRACK_TYPE_AUDIO).build()
@@ -1558,5 +1595,5 @@ class PlayerActivity : Activity() {
         if (::touchControls.isInitialized) { ui.removeCallbacks(touchTick); ui.post(touchTick) }
         updateBuffering()
     }
-    override fun onDestroy() { ui.removeCallbacks(sleepExpiry); networkCallback?.let { runCatching { (getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(it) } }; networkCallback = null; browseSnapshots?.close(); browseSnapshots = null; browseAnimation?.cancel(); hideBuffering(true); super.onDestroy(); prefetcher.shutdownNow(); ui.removeCallbacksAndMessages(null); if (::player.isInitialized) player.release() }
+    override fun onDestroy() { xmltvScope.cancel(); ui.removeCallbacks(sleepExpiry); networkCallback?.let { runCatching { (getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(it) } }; networkCallback = null; browseSnapshots?.close(); browseSnapshots = null; browseAnimation?.cancel(); hideBuffering(true); super.onDestroy(); prefetcher.shutdownNow(); ui.removeCallbacksAndMessages(null); if (::player.isInitialized) player.release() }
 }

@@ -61,7 +61,8 @@ object Free {
             main.post {
                 val p = parsed
                 if (p == null) { done(err ?: "Could not load that playlist"); return@post }
-                Store.playlistUrl = url; channels = p.first; cats = p.second; error = null; done(null)
+                Store.playlistUrl = url; channels = p.first; cats = p.second; error = null
+                EpgSync.enqueueInitial(Store.appContext, replace = true); done(null)
             }
         }.start()
     }
@@ -76,10 +77,14 @@ object Free {
             main.post {
                 loading = false
                 if (r.first != null) { channels = r.first!!.first; cats = r.first!!.second } else error = r.second
+                if (r.first != null) EpgSync.enqueueInitial(Store.appContext, replace = true)
                 done()
             }
         }.start()
     }
+
+    /** Reads the active playlist cache on a background thread; never fetches or changes the playlist. */
+    internal fun cachedPlaylist(): String? = runCatching { File(dir, cacheName()).takeIf { it.isFile }?.readText() }.getOrNull()
 
     private fun fetch(force: Boolean) = cachedText(cacheName(), Store.playlistUrl, force)
 
