@@ -143,7 +143,12 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
                 }
                 setImageResource(R.drawable.ic_preview_muted)
             }
-            addView(mute, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.END).apply { setMargins(0, dp(4), dp(4), 0) })
+            addView(ImageView(context).apply {
+                setImageResource(R.drawable.ic_more_vertical); setColorFilter(Color.WHITE); setPadding(dp(6), dp(6), dp(6), dp(6))
+                background = rr(0xAA16191F.toInt(), dp(14)); contentDescription = "Video quality and stream captions"
+                setOnClickListener { showInlinePlayerMenu(activity, it, livePreview) }
+            }, FrameLayout.LayoutParams(dp(32), dp(32), Gravity.TOP or Gravity.END).apply { setMargins(0, dp(4), dp(4), 0) })
+            addView(mute, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.END).apply { setMargins(0, dp(4), dp(40), 0) })
             addView(fullScreen, FrameLayout.LayoutParams(-2, dp(20), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(2) })
             val transport = inlinePreviewTransport(activity, livePreview, { stepPreview(-1) }, { stepPreview(1) })
             addView(transport, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))

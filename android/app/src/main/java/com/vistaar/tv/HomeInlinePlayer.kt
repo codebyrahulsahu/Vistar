@@ -7,7 +7,6 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.PopupMenu
 import android.widget.ProgressBar
 import android.content.res.ColorStateList
 
@@ -20,9 +19,6 @@ internal class HomeInlinePlayer(private val activity: Activity, private val full
     private val watermark = LogoBox(activity, 56, 8, N.SURFACE)
     private val channelLogo = LogoBox(activity, 48, 8, N.SURFACE)
     private val channelName = activity.mobileText("", 13, Color.WHITE, true).apply { maxLines = 1 }
-    private val qualityBadge = activity.mobileText("", 10, Color.WHITE, true).apply {
-        gravity = Gravity.CENTER; background = rr(0xAA16191F.toInt(), dp(6)); contentDescription = "Video quality"
-    }
     private var muted = true
     private var channel: Channel? = null
     private val progress = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -45,7 +41,7 @@ internal class HomeInlinePlayer(private val activity: Activity, private val full
             setPadding(dp(8), dp(8), dp(8), dp(8)); background = rr(0x9916191F.toInt(), dp(10))
             setOnClickListener { action(it) }
         }
-        val topMenu = icon(R.drawable.ic_more_vertical, "Video quality") { showQuality(it) }
+        val topMenu = icon(R.drawable.ic_more_vertical, "Video quality and stream captions") { showInlinePlayerMenu(activity, it, preview) }
         addView(LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(watermark, LinearLayout.LayoutParams(dp(32), dp(32)))
@@ -69,20 +65,10 @@ internal class HomeInlinePlayer(private val activity: Activity, private val full
         }, FrameLayout.LayoutParams(-1, dp(44), Gravity.BOTTOM).apply { bottomMargin = dp(4) })
         addView(progress, FrameLayout.LayoutParams(-1, dp(3), Gravity.BOTTOM))
     }
-    private fun showQuality(anchor: View) {
-        val heights = preview.qualityHeights()
-        PopupMenu(activity, anchor).apply {
-            menu.add("Auto").setOnMenuItemClickListener { preview.setQualityHeight(null); qualityBadge.text = if (channel?.hd == true) "HD" else "Auto"; true }
-            heights.forEach { height -> menu.add("${height}p").setOnMenuItemClickListener {
-                preview.setQualityHeight(height); qualityBadge.text = if (height >= 720) "HD" else "${height}p"; true
-            } }
-            show()
-        }
-    }
     fun bind(ch: Channel, start: Boolean) {
         channel = ch; fallback.bind(ch); watermark.bind(ch); channelLogo.bind(ch)
         progress.progress = progress.max
-        channelName.text = Catalog.label(ch); qualityBadge.text = if (ch.hd) "HD" else "Auto"
+        channelName.text = Catalog.label(ch)
         if (start) preview.show(ch, immediate = true)
     }
     fun setProgress(fraction: Float) { progress.progress = (fraction.coerceIn(0f, 1f) * 1000).toInt() }
