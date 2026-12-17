@@ -28,7 +28,7 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
     private var wait: Runnable? = null
     private var current: Channel? = null
     private var live = 0 // generation of the channel now loaded; the listener outlives single channels
-    private var previewListenerAttached = false
+    private var previewListener: Player.Listener? = null
 
     /** Shows [ch] after [DWELL_MS] unless another call comes first. */
     fun show(ch: Channel) {
@@ -48,13 +48,13 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
         p.setVideoTextureView(tv)
         p.volume = if (muted) 0f else 1f
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setMaxVideoSize(maxWidth, maxHeight).build()
-        if (!previewListenerAttached) {
-            p.addListener(object : Player.Listener {
+        if (previewListener == null) {
+            previewListener = object : Player.Listener {
                 override fun onRenderedFirstFrame() { RemoteLog.d("preview ok: ${current?.name}"); if (live == gen) view.animate().alpha(1f).setDuration(200).start() }
                 override fun onVideoSizeChanged(v: VideoSize) { if (v.height > 0) view.setAspectRatio(v.width * v.pixelWidthHeightRatio / v.height) }
                 override fun onPlayerError(e: PlaybackException) { RemoteLog.d("preview error ${e.errorCodeName} ${(e.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode ?: ""}: ${current?.name} (${current?.id})"); if (releaseOnError) release() else stop() }
-            })
-            previewListenerAttached = true
+            }
+            p.addListener(previewListener!!)
         }
         current = ch; live = g; SharedPlayback.publishPreview(ch, r); view.setAspectRatio(16f / 9f)
         try {
@@ -87,7 +87,12 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
         stop()
     }
 
-    fun close() { release(); pool.shutdownNow() }
+    fun close() {
+        release()
+        previewListener?.let { player?.removeListener(it) }
+        previewListener = null
+        pool.shutdownNow()
+    }
 
     private companion object { const val DWELL_MS = 800L }
 }
