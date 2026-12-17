@@ -105,7 +105,7 @@ object Catalog {
     /** Most recently watched channel ids, newest first (UI convenience; playback logic doesn't use it). */
     private fun recentIds() = Store.prefs.getString("recent", "")!!.split(",").mapNotNull { it.toLongOrNull() }
     fun pushRecent(id: Long) {
-        val l = (listOf(id) + recentIds().filter { it != id }).take(12)
+        val l = updateRecentHistory(recentIds(), id, favs)
         Store.prefs.edit().putString("recent", l.joinToString(",")).apply()
     }
     fun recents(): List<Channel> = recentIds().mapNotNull { id ->

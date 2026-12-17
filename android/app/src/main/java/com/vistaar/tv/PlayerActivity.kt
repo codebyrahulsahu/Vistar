@@ -2,6 +2,11 @@ package com.vistaar.tv
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.os.SystemClock
 import android.media.projection.MediaProjectionManager
 import android.widget.Toast
 import android.app.PictureInPictureParams
@@ -82,6 +87,19 @@ class PlayerActivity : Activity() {
     private val audioRequestCode = 805
     private val recordRequestCode = 804
     private var resumeAfterBackground = false
+    private var sleepDeadline = 0L
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private val dataSaverEnabled get() = Store.prefs.getBoolean("mobileDataSaver", false)
+    private val sleepExpiry = Runnable {
+        if (sleepDeadline != 0L && SystemClock.elapsedRealtime() >= sleepDeadline) {
+            sleepDeadline = 0L
+            ++gen // invalidate in-flight resolution and delayed reconnects
+            browseSnapshots?.pause()
+            stopVideoRecording()
+            if (::player.isInitialized) player.pause()
+            finish()
+        }
+    }
     private var immersive = false
     private var landscapeFullscreen = false
     private val portraitPlayer get() = phone && portraitMode
@@ -240,6 +258,7 @@ class PlayerActivity : Activity() {
             override fun onAudioCodecError(t: AnalyticsListener.EventTime, e: Exception) { RemoteLog.w("audio codec error on ${channels[index].name}: $e") }
             override fun onAudioSinkError(t: AnalyticsListener.EventTime, e: Exception) { RemoteLog.w("audio sink error on ${channels[index].name}: $e") }
         })
+        if (phone) registerDataSaverNetwork()
         audit = intent.getBooleanExtra("audit", false)
         pv = PlayerView(this).apply { useController = false; setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER); player = this@PlayerActivity.player }
         buildOverlay(); buildPanel(); buildError()
@@ -298,6 +317,57 @@ class PlayerActivity : Activity() {
         bufferingRequested = false
         ui.removeCallbacks(showBuffering)
         if (::bufferingOverlay.isInitialized) bufferingOverlay.hide(immediate)
+    }
+
+    private fun onMeteredCellular(): Boolean {
+        val manager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = manager.activeNetwork ?: return false
+        val caps = manager.getNetworkCapabilities(network) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) && manager.isActiveNetworkMetered
+    }
+
+    private fun applyDataSaver() {
+        if (!::player.isInitialized) return
+        val capped = dataSaverEnabled && onMeteredCellular()
+        val builder = player.trackSelectionParameters.buildUpon()
+        if (capped) {
+            builder.clearOverridesOfType(C.TRACK_TYPE_VIDEO).setMaxVideoSize(854, 480).setMaxVideoBitrate(1_200_000)
+        } else builder.setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE).setMaxVideoBitrate(Int.MAX_VALUE)
+        player.trackSelectionParameters = builder.build()
+    }
+
+    private fun registerDataSaverNetwork() {
+        val manager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { runOnUiThread { if (!isFinishing && !isDestroyed) applyDataSaver() } }
+            override fun onLost(network: Network) { runOnUiThread { if (!isFinishing && !isDestroyed) applyDataSaver() } }
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) { runOnUiThread { if (!isFinishing && !isDestroyed) applyDataSaver() } }
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= 24) manager.registerDefaultNetworkCallback(callback)
+            else manager.registerNetworkCallback(NetworkRequest.Builder().build(), callback)
+            networkCallback = callback
+        } catch (_: RuntimeException) { }
+        applyDataSaver()
+    }
+
+    private fun setSleepTimer(minutes: Int) {
+        ui.removeCallbacks(sleepExpiry)
+        sleepDeadline = if (minutes == 0) 0L else SystemClock.elapsedRealtime() + minutes * 60_000L
+        if (sleepDeadline != 0L) ui.postDelayed(sleepExpiry, minutes * 60_000L)
+    }
+
+    private fun sleepTimerLabel(): String {
+        if (sleepDeadline == 0L) return "Off"
+        val remaining = ((sleepDeadline - SystemClock.elapsedRealtime()).coerceAtLeast(0) + 59_999) / 60_000
+        return "$remaining min"
+    }
+
+    private fun chooseSleepTimer() {
+        val options = arrayOf("Off", "15 min", "30 min", "60 min")
+        AlertDialog.Builder(this).setTitle("Sleep Timer").setItems(options) { _, which ->
+            setSleepTimer(intArrayOf(0, 15, 30, 60)[which])
+        }.show()
     }
 
     private fun scheduleReconnect(restart: () -> Unit) {
@@ -504,6 +574,7 @@ class PlayerActivity : Activity() {
         browseMatches.drop(browseCards.size).take(12).forEach { ch ->
             val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; isFocusable = true }
             val image = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+            val pin = ImageView(this).apply { setImageResource(R.drawable.ic_star); setColorFilter(Color.WHITE); background = rr(0xAA16191F.toInt(), dp(9)); setPadding(dp(4), dp(4), dp(4), dp(4)); visibility = if (Catalog.isFav(ch.id)) View.VISIBLE else View.GONE }
             val thumbnail = object : FrameLayout(this) {
                 override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                     val width = View.MeasureSpec.getSize(widthMeasureSpec)
@@ -514,6 +585,7 @@ class PlayerActivity : Activity() {
                 addView(LogoBox(context, 120, 0, 0xFF17191D.toInt()).apply { bind(ch) },
                     FrameLayout.LayoutParams(dp(150), dp(100), Gravity.CENTER))
                 addView(image, FrameLayout.LayoutParams(-1, -1))
+                addView(pin, FrameLayout.LayoutParams(dp(26), dp(26), Gravity.TOP or Gravity.START).apply { setMargins(dp(10), dp(10), 0, 0) })
                 addView(mobileText("● LIVE", 10, Color.WHITE, true).apply {
                     gravity = Gravity.CENTER; setPadding(dp(8), dp(4), dp(8), dp(4)); background = rr(N.LIVE, dp(6))
                 }, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(10), dp(10)) })
@@ -530,6 +602,12 @@ class PlayerActivity : Activity() {
                         LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
                 }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(12) })
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+            card.setOnLongClickListener {
+                it.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                val pinned = Catalog.toggleFav(ch.id)
+                pin.visibility = if (pinned) View.VISIBLE else View.GONE
+                true
+            }
             card.setOnClickListener {
                 val target = channels.indexOfFirst { it.id == ch.id }
                 if (target >= 0) { tune(target); updateTouchControls() }
@@ -1098,7 +1176,11 @@ class PlayerActivity : Activity() {
                     setOnClickListener { select(); qualityPopup?.dismiss(); updateLabels() }
                 }, LinearLayout.LayoutParams(-1, dp(44)))
             }
-            if (portraitPlayer) row("Lock", "", false, false) { controlsLocked = true; showMobileControls(false) }
+            row("Lock", "", false, false) { controlsLocked = true; showMobileControls(false) }
+            row("Sleep Timer", sleepTimerLabel(), false, false) { chooseSleepTimer() }
+            row("Auto Data Saver", if (dataSaverEnabled) "On" else "Off", dataSaverEnabled, false) {
+                Store.prefs.edit().putBoolean("mobileDataSaver", !dataSaverEnabled).apply(); applyDataSaver()
+            }
             row("Auto", "Recommended", selectedOverride == null, true) {
                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO).build()
             }
@@ -1107,12 +1189,14 @@ class PlayerActivity : Activity() {
                 val label = if (h > 0) "${h}p" else if (t.format.bitrate > 0) "%.1f Mbps".format(t.format.bitrate / 1_000_000.0) else "Default quality"
                 val tag = when { h >= 2160 -> "Ultra HD"; h >= 1080 -> "Full HD"; h >= 720 -> "HD"; h >= 480 -> "SD"; h > 0 -> "Data Saver"; else -> "" }
                 row(label, tag, selectedOverride?.let { it.mediaTrackGroup == t.group && t.index in it.trackIndices } == true, false) {
-                    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(t.group, t.index)).build()
+                    if (dataSaverEnabled && onMeteredCellular() && (h <= 0 || h > 480 || t.format.bitrate > 1_200_000)) {
+                        Toast.makeText(this@PlayerActivity, "Data Saver limits quality on mobile data", Toast.LENGTH_SHORT).show()
+                    } else player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setOverrideForType(TrackSelectionOverride(t.group, t.index)).build()
                 }
             }
         }
         val shell = android.widget.ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(content) }
-        qualityPopup = android.widget.PopupWindow(shell, dp(238), minOf(dp(50 + 44 * (tracks.size + if (portraitPlayer) 2 else 1)), anchor.rootView.height - dp(65)).coerceAtLeast(dp(64)), true).apply {
+        qualityPopup = android.widget.PopupWindow(shell, dp(238), minOf(dp(50 + 44 * (tracks.size + 4)), anchor.rootView.height - dp(65)).coerceAtLeast(dp(64)), true).apply {
             setBackgroundDrawable(rr(0xEB14171F.toInt(), dp(16), 0x32FFFFFF, dp(1))); elevation = dp(8).toFloat(); isOutsideTouchable = true
             showAsDropDown(anchor, 0, dp(6), Gravity.END)
         }
@@ -1385,6 +1469,7 @@ class PlayerActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (sleepDeadline != 0L && SystemClock.elapsedRealtime() >= sleepDeadline) { sleepExpiry.run(); return }
         previewScreenResumed = true
         syncBrowseSnapshots()
     }
@@ -1409,5 +1494,5 @@ class PlayerActivity : Activity() {
         if (::touchControls.isInitialized) { ui.removeCallbacks(touchTick); ui.post(touchTick) }
         updateBuffering()
     }
-    override fun onDestroy() { browseSnapshots?.close(); browseSnapshots = null; browseAnimation?.cancel(); hideBuffering(true); super.onDestroy(); prefetcher.shutdownNow(); ui.removeCallbacksAndMessages(null); if (::player.isInitialized) player.release() }
+    override fun onDestroy() { ui.removeCallbacks(sleepExpiry); networkCallback?.let { runCatching { (getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(it) } }; networkCallback = null; browseSnapshots?.close(); browseSnapshots = null; browseAnimation?.cancel(); hideBuffering(true); super.onDestroy(); prefetcher.shutdownNow(); ui.removeCallbacksAndMessages(null); if (::player.isInitialized) player.release() }
 }
