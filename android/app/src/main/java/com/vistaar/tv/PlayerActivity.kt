@@ -471,6 +471,7 @@ class PlayerActivity : Activity() {
             lastId = want; resolvedGeneration = gen; resolvingLive = false
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                 .setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE).setMaxVideoBitrate(Int.MAX_VALUE).build()
+            player.volume = 1f
             player.playWhenReady = true
             Catalog.pushRecent(want)
             updateBuffering(); showInfo()
