@@ -52,11 +52,13 @@ internal fun scheduleIntent(context: Context, channel: Channel, ids: List<Long>)
 internal data class ScheduleHit(val channel: Channel, val show: Program)
 
 /** Only programme titles are matched; prefer a channel-scoped Jio result over the same XMLTV slot. */
-internal fun mergeScheduleHits(query: String, local: List<ScheduleHit>, remote: List<ScheduleHit>): List<ScheduleHit> =
-    (remote + local).asSequence().filter { it.show.title.contains(query, ignoreCase = true) }
-        .distinctBy { Triple(it.channel.id, it.show.start, it.show.end) }
-        .sortedWith(compareBy<ScheduleHit> { it.show.start }.thenBy { it.channel.id }.thenBy { it.show.title })
-        .toList()
+internal fun mergeScheduleHits(query: String, local: List<ScheduleHit>, remote: List<ScheduleHit>): List<ScheduleHit> {
+    val matcher = ShowTitleMatcher(query)
+    return (remote + local).asSequence().mapNotNull { hit -> matcher.score(hit.show.title)?.let { score -> hit to score } }
+        .distinctBy { Triple(it.first.channel.id, it.first.show.start, it.first.show.end) }
+        .sortedWith(compareBy<Pair<ScheduleHit, Int>> { it.second }.thenBy { it.first.show.start }.thenBy { it.first.channel.id })
+        .map { it.first }.toList()
+}
 
 /** Portrait schedule using the existing XMLTV and channel-scoped Jio EPG sources. */
 class ScheduleActivity : Activity() {
@@ -251,15 +253,17 @@ class ScheduleActivity : Activity() {
         searchJob = scope.launch {
             try {
                 val dao = withContext(Dispatchers.IO) { XmltvDatabase.get(applicationContext).programmes() }
-                dao.searchTitles(query).combine(remoteShows) { entries, remote -> entries to remote }
+                dao.observeAll().combine(remoteShows) { entries, remote -> entries to remote }
                     .combine(loadingRemote) { data, loading -> Triple(data.first, data.second, loading) }
                     .collect { (entries, remote, loading) ->
                         if (query != searchQuery) return@collect
                         val byId = (Catalog.all + Free.shown).associateBy { it.id }
-                        val local = entries.mapNotNull { entry -> byId[entry.channelId]?.let { ch ->
-                            ScheduleHit(ch, Program(0, entry.title, "", entry.startTimeMs, entry.stopTimeMs, entry.description))
-                        } }
-                        searchAdapter.items = withContext(Dispatchers.Default) { mergeScheduleHits(query, local, remote) }
+                        searchAdapter.items = withContext(Dispatchers.Default) {
+                            val local = entries.mapNotNull { entry -> byId[entry.channelId]?.let { ch ->
+                                ScheduleHit(ch, Program(0, entry.title, "", entry.startTimeMs, entry.stopTimeMs, entry.description))
+                            } }
+                            mergeScheduleHits(query, local, remote)
+                        }
                         searchAdapter.notifyDataSetChanged()
                         empty.text = if (loading) "Searching schedules…" else "No matching shows"
                         empty.visibility = if (searchAdapter.items.isEmpty()) View.VISIBLE else View.GONE

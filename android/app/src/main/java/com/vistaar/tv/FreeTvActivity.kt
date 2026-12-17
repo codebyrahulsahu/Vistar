@@ -100,7 +100,11 @@ open class FreeTvActivity : Activity() {
             }
             addView(mute, FrameLayout.LayoutParams(size(44, 28), size(44, 28), Gravity.TOP or Gravity.END).apply { setMargins(0, size(20, 4), size(20, 4), 0) })
             addView(watchBtn, FrameLayout.LayoutParams(-2, size(60, 38), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = size(20, 4) })
-            if (mobile) previewAutoHide(this, mute, watchBtn)
+            if (mobile) {
+                val transport = inlinePreviewTransport(this@FreeTvActivity, pp, { stepPreview(-1) }, { stepPreview(1) })
+                addView(transport, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+                previewAutoHide(this, mute, watchBtn, transport)
+            }
         }
         val aside = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -153,7 +157,7 @@ open class FreeTvActivity : Activity() {
     override fun onPause() { super.onPause(); Catalog.onChange = null; pp.release() }
     override fun onDestroy() { pp.close(); super.onDestroy() }
 
-    private fun play(ch: Channel, fullscreen: Boolean = false) { pp.release(); startActivityForResult(Intent(this, PlayerActivity::class.java).putExtra("id", ch.id).putExtra("fullscreen", fullscreen).putExtra("hd", hdOnly).putExtra("ids", channels.map { it.id }.toLongArray()), REQ_PLAY) }
+    private fun play(ch: Channel, fullscreen: Boolean = false) { pp.release(); startActivityForResult(Intent(this, PlayerActivity::class.java).putExtra("id", ch.id).putExtra("fullscreen", fullscreen).putExtra("inline_origin", mobile && fullscreen).putExtra("hd", hdOnly).putExtra("ids", channels.map { it.id }.toLongArray()), REQ_PLAY) }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
@@ -196,6 +200,13 @@ open class FreeTvActivity : Activity() {
         catList.adapter?.apply { notifyItemMoved(from, to); notifyItemChanged(from); notifyItemChanged(to) }
         orderKey?.let { k -> Order.save(k, cats.drop(1).mapNotNull { it.name }) }
         catList.post { catList.findViewHolderForAdapterPosition(to)?.itemView?.requestFocus() }
+    }
+
+    private fun stepPreview(delta: Int) {
+        if (channels.isEmpty()) return
+        val current = channels.indexOfFirst { it.id == previewCh?.id }.coerceAtLeast(0)
+        val next = (current + delta + channels.size) % channels.size
+        preview(channels[next], immediate = true); chList.smoothScrollToPosition(next)
     }
 
     private fun preview(ch: Channel, immediate: Boolean = false) {

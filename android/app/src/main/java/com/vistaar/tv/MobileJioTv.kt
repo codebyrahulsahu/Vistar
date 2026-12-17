@@ -140,7 +140,9 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
             }
             addView(mute, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.END).apply { setMargins(0, dp(4), dp(4), 0) })
             addView(fullScreen, FrameLayout.LayoutParams(-2, dp(20), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(2) })
-            previewAutoHide(this, mute, fullScreen)
+            val transport = inlinePreviewTransport(activity, livePreview, { stepPreview(-1) }, { stepPreview(1) })
+            addView(transport, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+            previewAutoHide(this, mute, fullScreen, transport)
             addView(text("LIVE", 9, Color.WHITE, true).apply { setPadding(dp(4), dp(2), dp(4), dp(2)); background = rr(N.LIVE, dp(4)) },
                 FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(4), dp(4), 0, 0) })
         }
@@ -193,6 +195,11 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
         val pos = filtered.indexOfFirst { it.id == id }
         if (pos >= 0) select(id)
     }
+    private fun stepPreview(delta: Int) {
+        if (filtered.isEmpty()) return
+        val current = filtered.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
+        select(filtered[(current + delta + filtered.size) % filtered.size].id, immediate = true)
+    }
     fun select(id: Long, immediate: Boolean = false) {
         val position = filtered.indexOfFirst { it.id == id }
         if (position >= 0) { selectedId = id; channelAdapter.notifyDataSetChanged(); selected()?.let { bindPreview(it, immediate) }; channelList.smoothScrollToPosition(position) }
@@ -218,7 +225,7 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
         }
     }
     private fun clearPreview() { previewChannelId = null; livePreview.stop(); previewJob?.cancel(); snapshotJob?.cancel(); image.setImageDrawable(null); previewName.text = ""; previewShow.text = ""; previewTime.text = ""; previewDesc.text = ""; previewTag.text = ""; bar.progress = 0 }
-    private fun play(ch: Channel, fullscreen: Boolean = false) { previewChannelId = null; livePreview.release(); activity.startActivityForResult(Intent(activity, PlayerActivity::class.java).putExtra("id", ch.id).putExtra("fullscreen", fullscreen).putExtra("ids", filtered.map { it.id }.toLongArray()), 1) }
+    private fun play(ch: Channel, fullscreen: Boolean = false) { previewChannelId = null; livePreview.release(); activity.startActivityForResult(Intent(activity, PlayerActivity::class.java).putExtra("id", ch.id).putExtra("fullscreen", fullscreen).putExtra("inline_origin", fullscreen).putExtra("ids", filtered.map { it.id }.toLongArray()), 1) }
     private fun schedule(ch: Channel) { activity.startActivity(Intent(activity, ScheduleActivity::class.java).putExtra("id", ch.id).putExtra("name", ch.name).putExtra("display_name", Catalog.label(ch)).putExtra("logo", ch.logo)
                         .putExtra("epg_id", ch.epgId.ifEmpty { ch.tvgId }).putExtra("slug", ch.slug).putExtra("channel_number", ch.order).putExtra("language", ch.lang).putExtra("hd", ch.hd).putExtra("category", ch.cat).putExtra("ids", filtered.map { it.id }.toLongArray())) }
 

@@ -6,6 +6,10 @@ import android.os.Looper
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
+import android.view.Gravity
+import android.graphics.Color
+import android.widget.ImageView
+import android.widget.LinearLayout
 import androidx.recyclerview.widget.RecyclerView
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -26,7 +30,14 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
     private val pool = Executors.newSingleThreadExecutor()
     private var player: ExoPlayer? = null
     private var muted = true
+    private var transportListener: ((Boolean) -> Unit)? = null
+    fun onTransportChanged(listener: (Boolean) -> Unit) { transportListener = listener }
     fun setMuted(value: Boolean) { muted = value; player?.volume = if (muted) 0f else 1f }
+    fun togglePlayback(): Boolean {
+        val p = player ?: return false
+        if (p.playWhenReady) p.pause() else p.play()
+        return p.playWhenReady
+    }
     @Volatile private var gen = 0
     private var wait: Runnable? = null
     private var current: Channel? = null
@@ -51,6 +62,7 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
                 player = np; np.volume = if (muted) 0f else 1f; np.setVideoTextureView(tv)
                 np.trackSelectionParameters = np.trackSelectionParameters.buildUpon().setMaxVideoSize(maxWidth, maxHeight).build()
                 np.addListener(object : Player.Listener {
+                    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { transportListener?.invoke(playWhenReady) }
                     override fun onRenderedFirstFrame() { RemoteLog.d("preview ok: ${current?.name}"); if (live == gen) view.animate().alpha(1f).setDuration(200).start() }
                     override fun onVideoSizeChanged(v: VideoSize) { if (v.height > 0) view.setAspectRatio(v.width * v.pixelWidthHeightRatio / v.height) }
                     override fun onPlayerError(e: PlaybackException) { RemoteLog.d("preview error ${e.errorCodeName} ${(e.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode ?: ""}: ${current?.name} (${current?.id})"); if (releaseOnError) release() else stop() }
@@ -72,7 +84,7 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
 
     fun release() { stop(); player?.release(); player = null }
 
-    fun close() { release(); pool.shutdownNow() }
+    fun close() { release(); transportListener = null; pool.shutdownNow() }
 
     private companion object { const val DWELL_MS = 800L }
 }
@@ -122,4 +134,31 @@ internal fun RecyclerView.smoothScrollAndFocus(position: Int) {
             findViewHolderForAdapterPosition(position)?.itemView?.requestFocus()
         }
     }
+}
+
+/** Lightweight transport for the tab-owned live player; channel actions remain scoped to its list. */
+internal fun inlinePreviewTransport(activity: Activity, player: PreviewPlayer, previous: () -> Unit, next: () -> Unit): View = LinearLayout(activity).apply {
+    gravity = Gravity.CENTER
+    fun control(icon: Int, description: String, action: () -> Unit) = ImageView(context).apply {
+        setImageResource(icon); setColorFilter(Color.WHITE); contentDescription = description
+        val inset = activity.mobileDp(11); setPadding(inset, inset, inset, inset)
+        background = rr(0x7716191F, activity.mobileDp(22)); setOnClickListener { action() }
+    }
+    addView(control(R.drawable.ic_channel_previous, "Previous channel", previous), LinearLayout.LayoutParams(activity.mobileDp(44), activity.mobileDp(44)))
+    val play = ImageView(context).apply {
+        setImageResource(R.drawable.ic_pause); setColorFilter(Color.WHITE); contentDescription = "Pause"
+        val inset = activity.mobileDp(10); setPadding(inset, inset, inset, inset)
+        background = rr(0x7716191F, activity.mobileDp(24))
+        setOnClickListener {
+            val playing = player.togglePlayback()
+            setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
+            contentDescription = if (playing) "Pause" else "Play"
+        }
+    }
+    player.onTransportChanged { playing ->
+        play.setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
+        play.contentDescription = if (playing) "Pause" else "Play"
+    }
+    addView(play, LinearLayout.LayoutParams(activity.mobileDp(48), activity.mobileDp(48)).apply { marginStart = activity.mobileDp(12); marginEnd = activity.mobileDp(12) })
+    addView(control(R.drawable.ic_channel_next, "Next channel", next), LinearLayout.LayoutParams(activity.mobileDp(44), activity.mobileDp(44)))
 }
