@@ -12,12 +12,6 @@ private fun captionItems(menu: Menu, player: PreviewPlayer) {
     menu.add("Hindi (if available)").setOnMenuItemClickListener { player.setCaptionLanguage("hi"); true }
     menu.add("English (if available)").setOnMenuItemClickListener { player.setCaptionLanguage("en"); true }
 }
-internal fun showInlineCaptionsMenu(activity: Activity, anchor: View, player: PreviewPlayer) {
-    PopupMenu(activity, anchor).apply {
-        captionItems(menu, player); setOnDismissListener { player.setMenuOpen(false) }
-        player.setMenuOpen(true); show()
-    }
-}
 internal fun showInlinePlayerMenu(activity: Activity, anchor: View, player: PreviewPlayer) {
     PopupMenu(activity, anchor).apply {
         val quality = menu.addSubMenu("Video quality")

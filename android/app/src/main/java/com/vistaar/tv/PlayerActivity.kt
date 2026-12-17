@@ -249,8 +249,13 @@ class PlayerActivity : Activity() {
     private var leavingForChannels = false
     private val pipReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action != pipAction || !::player.isInitialized) return
-            if (player.playWhenReady) player.pause() else player.play()
+            if (intent?.action != pipAction || !::player.isInitialized || Build.VERSION.SDK_INT < 26 || !isInPictureInPictureMode) return
+            when (pipCommand(intent.getStringExtra("command"))) {
+                PipCommand.PREVIOUS -> switchAdjacentChannel(-1)
+                PipCommand.NEXT -> switchAdjacentChannel(1)
+                PipCommand.TOGGLE -> if (player.playWhenReady) player.pause() else player.play()
+                null -> return
+            }
             updatePipParams()
         }
     }
@@ -482,8 +487,7 @@ class PlayerActivity : Activity() {
         })
         if (Build.VERSION.SDK_INT >= 26 && canFloat) {
             val filter = IntentFilter(pipAction)
-            if (Build.VERSION.SDK_INT >= 33) registerReceiver(pipReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            else @Suppress("DEPRECATION") registerReceiver(pipReceiver, filter)
+            androidx.core.content.ContextCompat.registerReceiver(this, pipReceiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
             pipReceiverRegistered = true
         }
         if (phone) registerDataSaverNetwork()
@@ -674,7 +678,6 @@ class PlayerActivity : Activity() {
                     addView(mobileGoLive, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(4) })
                 })
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8); marginEnd = dp(6) })
-            addView(headerIcon(R.drawable.ic_captions, "Stream captions") { chooseStreamCaptions() }, LinearLayout.LayoutParams(dp(38), dp(42)).apply { marginEnd = dp(4) })
             recordCard?.let { addView(it, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(4) }) }
             addView(touchLabel("⋮", 24f).apply {
                 contentDescription = "Quality"; background = glass(16); isFocusable = true
@@ -1210,12 +1213,19 @@ class PlayerActivity : Activity() {
 
     private fun pipParams(): PictureInPictureParams {
         val playing = player.playWhenReady
-        val action = PendingIntent.getBroadcast(this, 0, Intent(pipAction).setPackage(packageName),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val icon = if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
-        val label = if (playing) "Pause" else "Play"
-        val builder = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9))
-            .setActions(listOf(RemoteAction(Icon.createWithResource(this, icon), label, label, action)))
+        fun action(command: String, requestCode: Int, icon: Int, label: String): RemoteAction {
+            val pending = PendingIntent.getBroadcast(this, requestCode, Intent(pipAction).setPackage(packageName).putExtra("command", command),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            return RemoteAction(Icon.createWithResource(this, icon), label, label, pending)
+        }
+        val toggleIcon = if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+        val toggleLabel = if (playing) "Pause" else "Play"
+        val actions = listOf(
+            action("previous", 1, android.R.drawable.ic_media_previous, "Previous channel").apply { isEnabled = channels.size > 1 },
+            action("toggle", 0, toggleIcon, toggleLabel),
+            action("next", 2, android.R.drawable.ic_media_next, "Next channel").apply { isEnabled = channels.size > 1 }
+        )
+        val builder = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).setActions(actions)
         if (Build.VERSION.SDK_INT >= 31) builder.setAutoEnterEnabled(pipAllowed())
         return builder.build()
     }
@@ -2059,6 +2069,7 @@ class PlayerActivity : Activity() {
             panelOpen -> closePanel()
             errorShown -> finish()
             barVisible -> { ui.removeCallbacks(hide); hud.visibility = View.GONE }
+            isTaskRoot && pipAllowed() -> enterFloatingPlayer()
             else -> super.onBackPressed()
         }
     }
