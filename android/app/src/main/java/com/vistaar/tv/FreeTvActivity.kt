@@ -346,6 +346,7 @@ open class FreeTvActivity : Activity() {
             val name = text(22, 14, N.TEXT, 600).apply { tag = "p" }.apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
             val sub = text(20, 12, N.MUTED).apply { tag = "s" }.apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
             val star = c.icon(R.drawable.ic_star, 22, N.ACCENT, "a")
+            val bell = c.icon(R.drawable.ic_reminder, 22, N.MUTED).apply { contentDescription = "Remind me"; setPadding(size(5, 6), size(5, 6), size(5, 6), size(5, 6)); isFocusable = true }
             val row = LinearLayout(c).apply {
                 gravity = Gravity.CENTER_VERTICAL; setPadding(size(24, 9), 0, size(24, 9), 0); focusSkin(size(16, 11), if (mobile) N.SURFACE else Color.TRANSPARENT, if (mobile) 1f else 1.03f)
                 layoutParams = RecyclerView.LayoutParams(-1, size(96, 58)).apply { bottomMargin = size(8, 5) }
@@ -356,9 +357,10 @@ open class FreeTvActivity : Activity() {
                     addView(LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL; addView(name, LinearLayout.LayoutParams(0, -2, 1f)); addView(star, LinearLayout.LayoutParams(px(22), px(22)).apply { marginStart = px(10) }) })
                     addView(sub, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(4) })
                 }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(bell, LinearLayout.LayoutParams(size(40, 34), size(40, 34)))
                 addView(if (mobile) mobileBadge() else liveBadge())
             }
-            val refs = arrayOf<Any?>(num, logo, name, sub, star, null) // [5] = channel currently bound
+            val refs = arrayOf<Any?>(num, logo, name, sub, star, null, bell) // [5] = channel currently bound
             row.tag = refs
             val skin = row.onFocusChangeListener
             row.setOnFocusChangeListener { x, f -> skin.onFocusChange(x, f); if (f) (refs[5] as? Channel)?.let { preview(it) } }
@@ -373,6 +375,7 @@ open class FreeTvActivity : Activity() {
             (v[0] as TextView).text = Catalog.numberOf(ch.id).toString(); (v[1] as LogoBox).bind(ch)
             (v[2] as TextView).text = Catalog.label(ch); (v[3] as TextView).text = langName(ch.lang) + if (ch.hd) " · HD" else ""
             (v[4] as View).visibility = if (Catalog.isFav(ch.id)) View.VISIBLE else View.GONE
+            (v[6] as View).apply { contentDescription = "Remind me about ${Catalog.label(ch)}"; setOnClickListener { ReminderUi.chooseNext(this@FreeTvActivity, ch) } }
             row.setOnClickListener {
                 if (mobile) { preview(ch, immediate = true); chList.smoothScrollToPosition(p) } else play(ch)
             }

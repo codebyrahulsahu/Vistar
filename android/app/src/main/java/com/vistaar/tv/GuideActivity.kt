@@ -362,6 +362,13 @@ class GuideActivity : Activity() {
                 addView(View(context).apply { setBackgroundColor(0x245AA9FF) }, FrameLayout.LayoutParams(px(elapsed), -1))
             }
             addView(text, FrameLayout.LayoutParams(-1, -1))
+            if (p != null && p.start > now && b != null && b.w > 60) {
+                addView(android.widget.ImageView(context).apply {
+                    setImageResource(R.drawable.ic_reminder); setColorFilter(if (ShowReminders.contains(this@GuideActivity, ch.id, p.start)) Color.WHITE else N.MUTED)
+                    contentDescription = "Remind me about ${p.title}"; setPadding(px(6), px(6), px(6), px(6)); isFocusable = true
+                    setOnClickListener { ReminderUi.choose(this@GuideActivity, ch.id, Catalog.label(ch), p) { h.layout() } }
+                }, FrameLayout.LayoutParams(px(36), px(36), Gravity.TOP or Gravity.END))
+            }
             val skin = onFocusChangeListener
             setOnFocusChangeListener { x, f -> skin.onFocusChange(x, f); if (f) onBlockFocus(ch, p) }
             setOnKeyListener { x, code, e -> blockKey(h, x, code, e) }
@@ -370,7 +377,7 @@ class GuideActivity : Activity() {
                     BlockAction.LIVE -> play(ch)
                     BlockAction.CATCHUP -> playCatchup(ch, p!!)
                     BlockAction.UNAVAILABLE -> Toast.makeText(this@GuideActivity, "Catch-up isn't available for this programme", Toast.LENGTH_SHORT).show()
-                    BlockAction.SELECT -> {}
+                    BlockAction.SELECT -> p?.let { ReminderUi.choose(this@GuideActivity, ch.id, Catalog.label(ch), it) { h.layout() } }
                 }
             }
         }
