@@ -302,6 +302,8 @@ class PlayerActivity : Activity() {
     }
 
     private lateinit var player: ExoPlayer
+    private lateinit var playbackListener: Player.Listener
+    private lateinit var playbackAnalyticsListener: AnalyticsListener
     private lateinit var pv: PlayerView
     private lateinit var hud: FrameLayout
     private lateinit var logo: LogoBox
@@ -377,11 +379,8 @@ class PlayerActivity : Activity() {
         }
         val replaySrno = intent.getLongExtra("replaySrno", -1)
 
-        player = ExoPlayer.Builder(this, DefaultRenderersFactory(this).setEnableDecoderFallback(true))
-            // start playing after 1s of media instead of the 2.5s default
-            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 50_000, 1_000, 2_000).build()).build().apply {
-            playWhenReady = true
-            addListener(object : Player.Listener {
+        player = SharedPlayback.get(this)
+        playbackListener = object : Player.Listener {
                 override fun onPlayerError(e: PlaybackException) {
                     thumbnailReadyGeneration = -1; browseSnapshots?.pause()
                     val http = e.cause as? HttpDataSource.InvalidResponseCodeException
@@ -426,12 +425,13 @@ class PlayerActivity : Activity() {
                     if (s == Player.STATE_READY) { Catalog.clearBad(channels[index].id); ui.removeCallbacks(audioCheck); ui.postDelayed(audioCheck, 3_000) }
                     if (s == Player.STATE_READY && tuneAt != 0L) { RemoteLog.d("first frame ready ${System.currentTimeMillis() - tuneAt} ms after tune"); tuneAt = 0L }
                 }
-            })
-        }
-        player.addAnalyticsListener(object : AnalyticsListener {
+            }
+        player.addListener(playbackListener)
+        playbackAnalyticsListener = object : AnalyticsListener {
             override fun onAudioCodecError(t: AnalyticsListener.EventTime, e: Exception) { RemoteLog.w("audio codec error on ${channels[index].name}: $e") }
             override fun onAudioSinkError(t: AnalyticsListener.EventTime, e: Exception) { RemoteLog.w("audio sink error on ${channels[index].name}: $e") }
-        })
+        }
+        player.addAnalyticsListener(playbackAnalyticsListener)
         if (Build.VERSION.SDK_INT >= 26 && canFloat) {
             val filter = IntentFilter(pipAction)
             if (Build.VERSION.SDK_INT >= 33) registerReceiver(pipReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
@@ -465,7 +465,18 @@ class PlayerActivity : Activity() {
             if (!phone) addView(makeNumberHud(), FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(16), dp(16), 0, 0) })
         })
         if (phone) updatePhoneLayout()
-        if (replaySrno >= 0) tuneReplay(Program(replaySrno, intent.getStringExtra("replayTitle") ?: "",
+        val previewHandoff = if (replaySrno < 0) SharedPlayback.claimPreview(want) else null
+        if (previewHandoff != null) {
+            program = previewHandoff.cur; upcoming = previewHandoff.nxt; replay = null
+            lastId = want; resolvedGeneration = gen; resolvingLive = false
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE).setMaxVideoBitrate(Int.MAX_VALUE).build()
+            player.volume = 1f
+            player.playWhenReady = true
+            Catalog.pushRecent(want)
+            updateBuffering(); showInfo()
+            prefetch(index + 1); prefetch(index - 1)
+        } else if (replaySrno >= 0) tuneReplay(Program(replaySrno, intent.getStringExtra("replayTitle") ?: "",
             intent.getStringExtra("replayShowtime") ?: "", intent.getLongExtra("replayStart", 0),
             intent.getLongExtra("replayEnd", 0), intent.getStringExtra("replayDesc") ?: "", catchup = true))
         else tune(index)
@@ -1848,6 +1859,7 @@ class PlayerActivity : Activity() {
         clearNumberEntry()
         cancelReconnect()
         leavingForChannels = true
+        SharedPlayback.releaseFullscreen()
         updatePipParams()
         saveLivePosition(true)
         ++gen
@@ -1897,5 +1909,5 @@ class PlayerActivity : Activity() {
         if (::touchControls.isInitialized) { ui.removeCallbacks(touchTick); ui.post(touchTick) }
         updateBuffering(); resetMobileAutoHide()
     }
-    override fun onDestroy() { cancelReconnect(); ++gen; if (pipReceiverRegistered) { unregisterReceiver(pipReceiver); pipReceiverRegistered = false }; if (wasInPip) { ++gen; if (::player.isInitialized) player.pause() }; xmltvScope.cancel(); ui.removeCallbacks(sleepExpiry); networkCallback?.let { runCatching { (getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(it) } }; networkCallback = null; browseSnapshots?.close(); browseSnapshots = null; browseAnimation?.cancel(); hideBuffering(true); super.onDestroy(); prefetcher.shutdownNow(); ui.removeCallbacksAndMessages(null); if (::player.isInitialized) player.release() }
+    override fun onDestroy() { cancelReconnect(); ++gen; if (pipReceiverRegistered) { unregisterReceiver(pipReceiver); pipReceiverRegistered = false }; if (wasInPip) { ++gen; if (::player.isInitialized) player.pause() }; xmltvScope.cancel(); ui.removeCallbacks(sleepExpiry); networkCallback?.let { runCatching { (getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(it) } }; networkCallback = null; browseSnapshots?.close(); browseSnapshots = null; browseAnimation?.cancel(); hideBuffering(true); if (::player.isInitialized) { player.removeListener(playbackListener); player.removeAnalyticsListener(playbackAnalyticsListener); player.clearVideoSurface() }; super.onDestroy(); prefetcher.shutdownNow(); ui.removeCallbacksAndMessages(null) }
 }

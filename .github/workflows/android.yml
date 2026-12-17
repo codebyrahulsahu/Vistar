@@ -2,7 +2,7 @@ name: Android APK
 on:
   workflow_dispatch:
   push:
-    branches: ['arena/07d56662-vistar']
+    branches: ['arena/07d56662-vistar', 'fix/shared-media-player']
     paths: ['android/**', '.github/workflows/android.yml']
 permissions:
   contents: write
