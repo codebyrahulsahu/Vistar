@@ -22,6 +22,8 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
     private val ui = Handler(Looper.getMainLooper())
     private val pool = Executors.newSingleThreadExecutor()
     private var player: ExoPlayer? = null
+    private var muted = true
+    fun setMuted(value: Boolean) { muted = value; player?.volume = if (muted) 0f else 1f }
     @Volatile private var gen = 0
     private var wait: Runnable? = null
     private var current: Channel? = null
@@ -43,7 +45,7 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
     private fun begin(ch: Channel, r: Streams.Resolved, g: Int) {
         val p = player ?: ExoPlayer.Builder(a)
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(2_000, 8_000, 500, 1_000).build()).build().also { np ->
-                player = np; np.volume = 0f; np.setVideoTextureView(tv)
+                player = np; np.volume = if (muted) 0f else 1f; np.setVideoTextureView(tv)
                 np.trackSelectionParameters = np.trackSelectionParameters.buildUpon().setMaxVideoSize(maxWidth, maxHeight).build()
                 np.addListener(object : Player.Listener {
                     override fun onRenderedFirstFrame() { RemoteLog.d("preview ok: ${current?.name}"); if (live == gen) view.animate().alpha(1f).setDuration(200).start() }
