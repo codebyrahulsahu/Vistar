@@ -438,7 +438,7 @@ internal fun navTabs(): List<Pair<String, Class<out Activity>>> {
     val jio = Store.loggedIn
     val tabs: List<Pair<String, Class<out Activity>>> = listOf("Home" to HomeActivity::class.java, "Jio TV" to LiveTvActivity::class.java, "Free TV" to FreeTvActivity::class.java,
         "HD" to HdTvActivity::class.java, "Guide" to GuideActivity::class.java, "Favourites" to FavoritesActivity::class.java)
-    return Order.arrange(tabs.filter { jio || it.second != LiveTvActivity::class.java && it.second != GuideActivity::class.java }, "tabs") { it.first }
+    return Order.arrange(tabs.filter { jio || it.second != GuideActivity::class.java }, "tabs") { it.first }
 }
 
 /** The tab to open on: the one chosen in Settings, or Home while that one isn't available (Jio TV and Guide when signed out). */
