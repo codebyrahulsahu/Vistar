@@ -4,6 +4,9 @@ import android.app.Activity
 import android.os.Handler
 import android.os.Looper
 import android.view.TextureView
+import android.view.View
+import android.view.ViewGroup
+import androidx.recyclerview.widget.RecyclerView
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
@@ -72,4 +75,51 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
     fun close() { release(); pool.shutdownNow() }
 
     private companion object { const val DWELL_MS = 800L }
+}
+
+/** The last channel selected in a browser or player, used when opening its schedule from Search. */
+internal object SelectedChannel { var id: Long? = null }
+
+/** Controls stay unobtrusive over the picture and reappear when the preview is tapped. */
+internal fun previewAutoHide(container: ViewGroup, vararg controls: View) {
+    val hide = Runnable { controls.forEach { it.animate().alpha(0f).setDuration(200).withEndAction { it.visibility = View.INVISIBLE }.start() } }
+    fun show() {
+        container.removeCallbacks(hide)
+        controls.forEach { it.animate().cancel(); it.visibility = View.VISIBLE; it.alpha = 1f }
+        container.postDelayed(hide, 4_000)
+    }
+    container.setOnClickListener { show() }
+    controls.forEach { control ->
+        control.setOnTouchListener { _, event -> if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) show(); false }
+        control.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+            override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
+                v.removeOnLayoutChangeListener(this); show()
+            }
+        })
+    }
+    container.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(v: View) = Unit
+        override fun onViewDetachedFromWindow(v: View) { container.removeCallbacks(hide); controls.forEach { it.animate().cancel() } }
+    })
+}
+
+/** Scroll first, then focus the newly attached row rather than focusing before it exists. */
+internal fun RecyclerView.smoothScrollAndFocus(position: Int) {
+    if (position < 0) return
+    val listener = object : RecyclerView.OnScrollListener() {
+        override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+            if (newState == RecyclerView.SCROLL_STATE_IDLE) {
+                recyclerView.removeOnScrollListener(this)
+                recyclerView.findViewHolderForAdapterPosition(position)?.itemView?.requestFocus()
+            }
+        }
+    }
+    addOnScrollListener(listener)
+    smoothScrollToPosition(position)
+    post {
+        if (scrollState == RecyclerView.SCROLL_STATE_IDLE) {
+            removeOnScrollListener(listener)
+            findViewHolderForAdapterPosition(position)?.itemView?.requestFocus()
+        }
+    }
 }

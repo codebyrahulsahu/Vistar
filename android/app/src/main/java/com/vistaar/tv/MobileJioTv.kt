@@ -132,13 +132,29 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
 
     private fun previewPanel() = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL; setPadding(dp(4), dp(4), dp(4), dp(8)); background = rr(N.SURFACE2, dp(10))
+        val fullScreen = text("Full screen", 10, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER; background = rr(N.SURFACE, dp(8)); setPadding(dp(6), 0, dp(6), 0)
+            val playIcon = androidx.core.content.ContextCompat.getDrawable(context, R.drawable.ic_play)?.mutate()
+            playIcon?.setBounds(0, 0, dp(10), dp(10)); playIcon?.setTint(Color.WHITE)
+            setCompoundDrawables(playIcon, null, null, null); compoundDrawablePadding = dp(3)
+            setOnClickListener { selected()?.let { play(it, fullscreen = true) } }
+        }
         val art = object : FrameLayout(context) {
-            override fun onMeasure(w: Int, h: Int) { val width = View.MeasureSpec.getSize(w); super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(width * 9 / 16, View.MeasureSpec.EXACTLY)) }
+            override fun onMeasure(w: Int, h: Int) {
+                val width = View.MeasureSpec.getSize(w)
+                val height = width * 9 / 16
+                // Keep the centred fallback above the bottom control even in the narrow preview column.
+                val logoHeight = (height - 2 * dp(22)).coerceIn(0, dp(40))
+                (previewLogo.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+                    lp.height = logoHeight; lp.width = logoHeight * 48 / 40
+                }
+                super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+            }
         }.apply {
             background = rr(N.SURFACE, dp(8)); clipRound(dp(8))
             addView(previewLogo, FrameLayout.LayoutParams(dp(48), dp(40), Gravity.CENTER))
             addView(livePreview.view, FrameLayout.LayoutParams(-1, -1))
-            addView(ImageView(context).apply {
+            val mute = ImageView(context).apply {
                 setImageResource(R.drawable.ic_audio); setColorFilter(Color.WHITE)
                 setPadding(dp(6), dp(6), dp(6), dp(6)); background = rr(0xAA16191F.toInt(), dp(14))
                 alpha = .65f; contentDescription = "Unmute preview"
@@ -149,7 +165,10 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
                     setImageResource(if (previewMuted) R.drawable.ic_preview_muted else R.drawable.ic_audio)
                 }
                 setImageResource(R.drawable.ic_preview_muted)
-            }, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(4), dp(4)) })
+            }
+            addView(mute, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.START).apply { setMargins(dp(4), dp(4), 0, 0) })
+            addView(fullScreen, FrameLayout.LayoutParams(-2, dp(20), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(2) })
+            previewAutoHide(this, mute, fullScreen)
             addView(text("LIVE", 9, Color.WHITE, true).apply { setPadding(dp(4), dp(2), dp(4), dp(2)); background = rr(N.LIVE, dp(4)) },
                 FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, dp(4), dp(4), 0) })
         }
@@ -164,7 +183,7 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
             fun button(label: String, action: () -> Unit) = text(label, 10, Color.WHITE, true).apply {
                 gravity = Gravity.CENTER; background = rr(N.SURFACE, dp(8)); setOnClickListener { action() }
             }
-            addView(button("Full screen") { selected()?.let { play(it, fullscreen = true) } }, LinearLayout.LayoutParams(0, dp(40), 1f))
+            addView(View(context), LinearLayout.LayoutParams(0, dp(40), 1f))
             addView(button("Schedule") { selected()?.let(::schedule) }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3) })
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
     }
@@ -193,9 +212,9 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
         if (categories.items.none { it.first == category } && !Catalog.scanning) category = -1
         categories.notifyDataSetChanged()
         filtered = if (category == -1) all else all.filter { key(it) == category }
-        channelAdapter.notifyDataSetChanged()
         if (selectedId !in filtered.map { it.id } && !Catalog.scanning) selectedId = filtered.firstOrNull()?.id ?: -1L
         else if (selectedId == -1L && filtered.isNotEmpty()) selectedId = filtered.first().id
+        channelAdapter.notifyDataSetChanged()
         selected()?.let { bindPreview(it) } ?: clearPreview()
     }
     fun restorePlayerChannel(id: Long) {
@@ -204,6 +223,7 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
     }
     fun select(id: Long) { if (filtered.any { it.id == id }) { selectedId = id; channelAdapter.notifyDataSetChanged(); selected()?.let(::bindPreview) } }
     private fun bindPreview(ch: Channel) {
+        SelectedChannel.id = ch.id
         previewJob?.cancel(); snapshotJob?.cancel(); image.setImageDrawable(null); previewLogo.bind(ch)
         if (active && previewChannelId != ch.id) { previewChannelId = ch.id; livePreview.show(ch) }
         previewName.text = "${Catalog.numberOf(ch.id)} · ${Catalog.label(ch)}"

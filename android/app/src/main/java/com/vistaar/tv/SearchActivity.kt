@@ -16,6 +16,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 
@@ -88,6 +89,16 @@ class SearchActivity : Activity(), RemoteText {
             addView(icon(R.drawable.ic_search, 20, N.MUTED), LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(10) })
             addView(input, LinearLayout.LayoutParams(0, -1, 1f))
             addView(clearQuery, LinearLayout.LayoutParams(dp(44), -1))
+            addView(label("Schedule", 13, N.TEXT).apply {
+                gravity = Gravity.CENTER; setPadding(dp(10), 0, dp(10), 0); background = rr(N.SURFACE2, dp(10))
+                setOnClickListener {
+                    val channels = (Catalog.all + Catalog.freeChannels()).distinctBy { it.id }
+                    val selected = channels.firstOrNull { it.id == SelectedChannel.id }
+                        ?: Catalog.recents().firstOrNull() ?: Catalog.playableChannels().firstOrNull() ?: Catalog.freeChannels().firstOrNull()
+                    if (selected == null) Toast.makeText(this@SearchActivity, "No channel available", Toast.LENGTH_SHORT).show()
+                    else { hideKeyboard(); startActivity(scheduleIntent(this@SearchActivity, selected, channels.map { it.id }).putExtra("from_search", true)) }
+                }
+            }, LinearLayout.LayoutParams(-2, dp(40)))
             setOnClickListener { showKeyboard() }
         }
         root.addView(box, LinearLayout.LayoutParams(-1, dp(54)).apply { setMargins(dp(12), dp(14), dp(12), dp(8)) })

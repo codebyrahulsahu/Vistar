@@ -3,6 +3,7 @@ package com.vistaar.tv
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
@@ -34,13 +35,30 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 
-/** Portrait schedule, backed only by the local XMLTV cache and local reminders. */
+internal fun scheduleIntent(context: Context, channel: Channel, ids: List<Long>): Intent =
+    Intent(context, ScheduleActivity::class.java).putExtra("id", channel.id).putExtra("name", channel.name)
+        .putExtra("display_name", Catalog.label(channel)).putExtra("logo", channel.logo)
+        .putExtra("epg_id", channel.epgId.ifEmpty { channel.tvgId }).putExtra("slug", channel.slug)
+        .putExtra("channel_number", channel.order).putExtra("language", channel.lang)
+        .putExtra("hd", channel.hd).putExtra("category", channel.cat).putExtra("ids", ids.toLongArray())
+
+internal data class ScheduleHit(val channel: Channel, val show: Program)
+
+/** Only programme titles are matched; prefer a channel-scoped Jio result over the same XMLTV slot. */
+internal fun mergeScheduleHits(query: String, local: List<ScheduleHit>, remote: List<ScheduleHit>): List<ScheduleHit> =
+    (remote + local).asSequence().filter { it.show.title.contains(query, ignoreCase = true) }
+        .distinctBy { Triple(it.channel.id, it.show.start, it.show.end) }
+        .sortedWith(compareBy<ScheduleHit> { it.show.start }.thenBy { it.channel.id }.thenBy { it.show.title })
+        .toList()
+
+/** Portrait schedule using the existing XMLTV and channel-scoped Jio EPG sources. */
 class ScheduleActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var channel: Channel
@@ -52,6 +70,11 @@ class ScheduleActivity : Activity() {
     private val searchAdapter = GlobalScheduleAdapter()
     private var searchJob: Job? = null
     private var searchQuery = ""
+    private val remoteShows = MutableStateFlow<List<ScheduleHit>>(emptyList())
+    private val loadingRemote = MutableStateFlow(false)
+    private var remoteStarted = false
+    private var remoteJob: Job? = null
+    private var remoteGeneration = 0
     private var all: List<Program> = emptyList()
     private val jioToday = MutableStateFlow<List<Program>?>(null)
     private var selectedDay = 0L
@@ -92,7 +115,7 @@ class ScheduleActivity : Activity() {
                 addView(LogoBox(context, 42, 12, N.SURFACE).apply { bindCached(channel) }, LinearLayout.LayoutParams(dp(42), dp(42)))
                 addView(mobileText("${Catalog.label(channel)} · Schedule", 16, Color.WHITE, true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END },
                     LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(10); marginEnd = dp(6) })
-                addView(mobileText("← Jio TV", 12, N.TEXT2, true).apply {
+                addView(mobileText(if (intent.getBooleanExtra("from_search", false)) "← Search" else "← Jio TV", 12, N.TEXT2, true).apply {
                     gravity = Gravity.CENTER; setPadding(dp(8), dp(8), dp(8), dp(8)); background = rr(N.SURFACE, dp(16)); setOnClickListener { finish() }
                 })
             }, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), dp(12), dp(12), 0) })
@@ -128,7 +151,7 @@ class ScheduleActivity : Activity() {
                 addView(mobileText(label, 12, if (label == "Schedule") Color.WHITE else N.TEXT2, true).apply {
                     gravity = Gravity.CENTER; setPadding(dp(12), 0, dp(12), 0); background = rr(if (label == "Schedule") N.SEL else N.SURFACE2, dp(14))
                     setOnClickListener {
-                        if (label == "Jio TV") finish()
+                        if (label == "Jio TV" && !intent.getBooleanExtra("from_search", false)) finish()
                         else if (label != "Schedule") startActivity(Intent(this@ScheduleActivity, target))
                     }
                 }, LinearLayout.LayoutParams(-2, dp(38)).apply { marginEnd = dp(5) })
@@ -141,7 +164,7 @@ class ScheduleActivity : Activity() {
         scope.launch {
             val selected = ScheduleChannel(channel.id, intent.getStringExtra("epg_id").orEmpty(),
                 intent.getStringExtra("slug").orEmpty(), intent.getIntExtra("channel_number", 0), channel.name)
-            jioToday.value = withContext(Dispatchers.IO) { Api.scheduleEpg(selected, dayStart(System.currentTimeMillis())) }
+            if (channel.id > 0 && Store.loggedIn) jioToday.value = withContext(Dispatchers.IO) { Api.scheduleEpg(selected, dayStart(System.currentTimeMillis())) }
         }
         scope.launch {
             try {
@@ -176,34 +199,78 @@ class ScheduleActivity : Activity() {
         if (searchQuery.isBlank()) empty.visibility = if (shown.isEmpty()) View.VISIBLE else View.GONE
     }
 
+    /** Fetch the same seven day window offered by the existing Jio guide, with bounded concurrency. */
+    private fun loadRemoteSchedules() {
+        if (remoteStarted) return
+        remoteStarted = true
+        val channels = if (Store.loggedIn) Catalog.all.filter { it.id > 0 }.distinctBy { it.id } else emptyList()
+        if (channels.isEmpty()) return
+        loadingRemote.value = true
+        val generation = ++remoteGeneration
+        remoteJob = scope.launch {
+            val results = mutableListOf<ScheduleHit>()
+            var completed = 0
+            try {
+                (0 until minOf(4, channels.size)).map { worker -> launch {
+                    for (offset in 0..6) {
+                        val day = Calendar.getInstance().apply { timeInMillis = dayStart(System.currentTimeMillis()); add(Calendar.DAY_OF_YEAR, offset) }.timeInMillis
+                        for (index in worker until channels.size step 4) {
+                            val ch = channels[index]
+                            val key = ScheduleChannel(ch.id, ch.epgId.ifEmpty { ch.tvgId }, ch.slug, ch.order, ch.name)
+                            val shows = withContext(Dispatchers.IO) { Api.scheduleEpg(key, day, offset) }
+                            results.addAll(shows.map { ScheduleHit(ch, it) })
+                            completed++
+                            if (completed % 12 == 0) remoteShows.value = results.toList()
+                        }
+                    }
+                } }.joinAll()
+                remoteShows.value = results.toList()
+            } finally { if (generation == remoteGeneration) loadingRemote.value = false }
+        }
+    }
+
+    private fun cancelRemoteSearch() {
+        if (remoteJob?.isActive == true) {
+            remoteGeneration++; remoteJob?.cancel(); remoteJob = null
+            remoteStarted = false; remoteShows.value = emptyList(); loadingRemote.value = false
+        }
+    }
+
     private fun updateSearch(value: String) {
         searchQuery = value.trim(); searchJob?.cancel()
         selectedList.visibility = if (searchQuery.isEmpty()) View.VISIBLE else View.GONE
         searchList.visibility = if (searchQuery.isEmpty()) View.GONE else View.VISIBLE
         if (searchQuery.isEmpty()) {
+            cancelRemoteSearch()
             empty.text = "No schedule available for ${intent.getStringExtra("display_name") ?: channel.name}"
             render(); return
         }
-        empty.text = "No matching shows"
+        loadRemoteSchedules()
         searchAdapter.items = emptyList(); searchAdapter.notifyDataSetChanged(); empty.visibility = View.GONE
         val query = searchQuery
         searchJob = scope.launch {
             try {
                 val dao = withContext(Dispatchers.IO) { XmltvDatabase.get(applicationContext).programmes() }
-                dao.searchTitles(query).collect { entries ->
-                    if (query != searchQuery) return@collect
-                    val byId = (Catalog.all + Free.shown).associateBy { it.id }
-                    searchAdapter.items = entries.mapNotNull { entry -> byId[entry.channelId]?.let { ch -> ch to entry } }
-                    searchAdapter.notifyDataSetChanged()
-                    empty.visibility = if (searchAdapter.items.isEmpty()) View.VISIBLE else View.GONE
-                }
+                dao.searchTitles(query).combine(remoteShows) { entries, remote -> entries to remote }
+                    .combine(loadingRemote) { data, loading -> Triple(data.first, data.second, loading) }
+                    .collect { (entries, remote, loading) ->
+                        if (query != searchQuery) return@collect
+                        val byId = (Catalog.all + Free.shown).associateBy { it.id }
+                        val local = entries.mapNotNull { entry -> byId[entry.channelId]?.let { ch ->
+                            ScheduleHit(ch, Program(0, entry.title, "", entry.startTimeMs, entry.stopTimeMs, entry.description))
+                        } }
+                        searchAdapter.items = withContext(Dispatchers.Default) { mergeScheduleHits(query, local, remote) }
+                        searchAdapter.notifyDataSetChanged()
+                        empty.text = if (loading) "Searching schedules…" else "No matching shows"
+                        empty.visibility = if (searchAdapter.items.isEmpty()) View.VISIBLE else View.GONE
+                    }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (_: Exception) { if (query == searchQuery) empty.visibility = View.VISIBLE }
+            catch (_: Exception) { if (query == searchQuery) { empty.text = "Schedule search unavailable"; empty.visibility = View.VISIBLE } }
         }
     }
 
     private inner class GlobalScheduleAdapter : RecyclerView.Adapter<GlobalScheduleAdapter.Holder>() {
-        var items: List<Pair<Channel, XmltvEntry>> = emptyList()
+        var items: List<ScheduleHit> = emptyList()
         inner class Holder(val row: LinearLayout, val title: TextView, val info: TextView) : RecyclerView.ViewHolder(row)
         override fun getItemCount() = items.size
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
@@ -220,7 +287,8 @@ class ScheduleActivity : Activity() {
             val (ch, show) = items[position]
             val time = DateFormat.getTimeInstance(DateFormat.SHORT)
             h.title.text = show.title
-            h.info.text = "${Catalog.label(ch)} · ${time.format(show.startTimeMs)} – ${time.format(show.stopTimeMs)}"
+            val date = DateFormat.getDateInstance(DateFormat.MEDIUM).format(show.start)
+            h.info.text = "${Catalog.label(ch)} · $date · ${time.format(show.start)} – ${time.format(show.end)}"
             h.row.setOnClickListener {
                 val ids = (listOf(ch.id) + (Catalog.playableChannels() + Catalog.freeChannels()).map { it.id }).distinct().toLongArray()
                 startActivity(Intent(this@ScheduleActivity, PlayerActivity::class.java).putExtra("id", ch.id).putExtra("ids", ids))
@@ -251,6 +319,8 @@ class ScheduleActivity : Activity() {
         }
     }
     override fun onSaveInstanceState(state: Bundle) { state.putLong("day", selectedDay); super.onSaveInstanceState(state) }
+    override fun onPause() { cancelRemoteSearch(); super.onPause() }
+    override fun onResume() { super.onResume(); if (searchQuery.isNotEmpty()) loadRemoteSchedules() }
     override fun onDestroy() { scope.cancel(); super.onDestroy() }
 
     private inner class ScheduleAdapter : RecyclerView.Adapter<ScheduleAdapter.Holder>() {

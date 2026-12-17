@@ -103,7 +103,7 @@ class LiveTvActivity : Activity() {
             addView(liveBadge(), FrameLayout.LayoutParams(-2, -2).apply { setMargins(px(20), px(20), 0, 0) })
             addView(pLogo, FrameLayout.LayoutParams(px(64), px(64), Gravity.BOTTOM).apply { setMargins(px(20), 0, 0, px(20)) })
             addView(pLang, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, px(20), px(24)) })
-            addView(android.widget.ImageView(context).apply {
+            val mute = android.widget.ImageView(context).apply {
                 setImageResource(R.drawable.ic_preview_muted); setColorFilter(Color.WHITE)
                 setPadding(px(9), px(9), px(9), px(9)); background = rr(0xAA16191F.toInt(), px(22))
                 contentDescription = "Unmute preview"
@@ -112,7 +112,9 @@ class LiveTvActivity : Activity() {
                     setImageResource(if (previewMuted) R.drawable.ic_preview_muted else R.drawable.ic_audio)
                     contentDescription = if (previewMuted) "Unmute preview" else "Mute preview"
                 }
-            }, FrameLayout.LayoutParams(px(44), px(44), Gravity.TOP or Gravity.END).apply { setMargins(0, px(20), px(20), 0) })
+            }
+            addView(mute, FrameLayout.LayoutParams(px(44), px(44), Gravity.TOP or Gravity.END).apply { setMargins(0, px(20), px(20), 0) })
+            addView(watchBtn, FrameLayout.LayoutParams(-2, px(60), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = px(20) })
         }
         val aside = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -126,7 +128,10 @@ class LiveTvActivity : Activity() {
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(20) })
             addView(pDesc, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(20) })
             addView(LinearLayout(context).apply {
-                noClip(); addView(watchBtn, LinearLayout.LayoutParams(-2, px(60)))
+                noClip()
+                val spacer = View(context)
+                addView(spacer, LinearLayout.LayoutParams(0, px(60)))
+                watchBtn.post { (spacer.layoutParams as LinearLayout.LayoutParams).apply { width = watchBtn.measuredWidth; spacer.layoutParams = this } }
                 addView(scheduleBtn, LinearLayout.LayoutParams(-2, px(60)).apply { marginStart = px(16) })
             }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(24) })
             addView(txt("OK to watch  ·  Hold OK to favourite  ·  ◀ categories", 18, N.DIM), LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(20) })
@@ -188,7 +193,7 @@ class LiveTvActivity : Activity() {
         if (req == REQ_PLAY) data?.getLongExtra("id", -1)?.let { id ->
             if (id >= 0) { if (mobileJio != null) mobileJio?.restorePlayerChannel(id) else {
                 val pos = channels.indexOfFirst { c -> c.id == id }
-                if (pos >= 0) { preview(channels[pos]); chList.smoothScrollToPosition(pos); chList.focusPosition(pos) }
+                if (pos >= 0) { preview(channels[pos]); chList.smoothScrollAndFocus(pos) }
             } }
         }
     }
@@ -253,6 +258,7 @@ class LiveTvActivity : Activity() {
     private fun preview(ch: Channel) {
         if (previewCh?.id == ch.id) return
         previewCh = ch
+        SelectedChannel.id = ch.id
         pp.show(ch)
         backdrop.setStyle(ch.id.toInt()); pArt.setStyle(ch.id.toInt()); pLogo.bind(ch)
         pLang.text = langName(ch.lang) + if (ch.hd) " · HD" else ""
