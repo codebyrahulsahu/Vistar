@@ -81,8 +81,8 @@ class LiveTvActivity : Activity() {
         watchBtn = LinearLayout(this).apply {
             gravity = Gravity.CENTER; focusSkin(px(14), N.FILL, 1.04f); setPadding(px(28), 0, px(28), 0)
             addView(icon(R.drawable.ic_play, 22, N.TEXT, "p"), LinearLayout.LayoutParams(px(22), px(22)))
-            addView(txt("Watch", 22, N.TEXT, 500, tag = "p"), LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(12) })
-            setOnClickListener { previewCh?.let { play(it) } }
+            addView(txt("Full screen", 22, N.TEXT, 500, tag = "p"), LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(12) })
+            setOnClickListener { previewCh?.let { play(it, fullscreen = true) } }
         }
         val scheduleBtn = LinearLayout(this).apply {
             gravity = Gravity.CENTER; focusSkin(px(14), N.HAIR, 1.04f); setPadding(px(28), 0, px(28), 0)
@@ -180,13 +180,16 @@ class LiveTvActivity : Activity() {
     override fun onSaveInstanceState(out: Bundle) { mobileJio?.save(out); super.onSaveInstanceState(out) }
     override fun onDestroy() { signIn?.close(); signIn = null; mobileJio?.close(); mobileJio = null; if (previewPlayer.isInitialized()) pp.close(); super.onDestroy() }
 
-    private fun play(ch: Channel) { startActivityForResult(Intent(this, PlayerActivity::class.java).putExtra("id", ch.id).putExtra("ids", channels.map { it.id }.toLongArray()), REQ_PLAY) }
+    private fun play(ch: Channel, fullscreen: Boolean = false) { pp.release(); startActivityForResult(Intent(this, PlayerActivity::class.java).putExtra("id", ch.id).putExtra("fullscreen", fullscreen).putExtra("ids", channels.map { it.id }.toLongArray()), REQ_PLAY) }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
         super.onActivityResult(req, res, data)
         if (req == REQ_PLAY) data?.getLongExtra("id", -1)?.let { id ->
-            if (id >= 0) { if (mobileJio != null) mobileJio?.select(id) else chList.focusPosition(channels.indexOfFirst { c -> c.id == id }) }
+            if (id >= 0) { if (mobileJio != null) mobileJio?.restorePlayerChannel(id) else {
+                val pos = channels.indexOfFirst { c -> c.id == id }
+                if (pos >= 0) { preview(channels[pos]); chList.smoothScrollToPosition(pos); chList.focusPosition(pos) }
+            } }
         }
     }
 

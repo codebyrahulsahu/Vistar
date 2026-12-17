@@ -74,8 +74,7 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
     private val bar = android.widget.ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; progressTintList = android.content.res.ColorStateList.valueOf(N.LIVE) }
     private fun dp(n: Int) = activity.mobileDp(n)
     private fun text(value: String, size: Int, color: Int = N.TEXT, bold: Boolean = false) = activity.mobileText(value, size, color, bold)
-    private val nav = listOf("Home" to HomeActivity::class.java, "Jio TV" to LiveTvActivity::class.java, "Free TV" to FreeTvActivity::class.java,
-        "HD" to HdTvActivity::class.java, "Guide" to GuideActivity::class.java, "Favourites" to FavoritesActivity::class.java)
+    private val nav = listOf("Home" to HomeActivity::class.java, "Jio TV" to LiveTvActivity::class.java, "TV" to FreeTvActivity::class.java, "Favourites" to FavoritesActivity::class.java)
 
     val view: View = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK)
@@ -165,7 +164,7 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
             fun button(label: String, action: () -> Unit) = text(label, 10, Color.WHITE, true).apply {
                 gravity = Gravity.CENTER; background = rr(N.SURFACE, dp(8)); setOnClickListener { action() }
             }
-            addView(button("Watch") { selected()?.let(::play) }, LinearLayout.LayoutParams(0, dp(40), 1f))
+            addView(button("Full screen") { selected()?.let { play(it, fullscreen = true) } }, LinearLayout.LayoutParams(0, dp(40), 1f))
             addView(button("Schedule") { selected()?.let(::schedule) }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3) })
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
     }
@@ -199,6 +198,10 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
         else if (selectedId == -1L && filtered.isNotEmpty()) selectedId = filtered.first().id
         selected()?.let { bindPreview(it) } ?: clearPreview()
     }
+    fun restorePlayerChannel(id: Long) {
+        val pos = filtered.indexOfFirst { it.id == id }
+        if (pos >= 0) { select(id); channelList.smoothScrollToPosition(pos) }
+    }
     fun select(id: Long) { if (filtered.any { it.id == id }) { selectedId = id; channelAdapter.notifyDataSetChanged(); selected()?.let(::bindPreview) } }
     private fun bindPreview(ch: Channel) {
         previewJob?.cancel(); snapshotJob?.cancel(); image.setImageDrawable(null); previewLogo.bind(ch)
@@ -220,7 +223,7 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
         }
     }
     private fun clearPreview() { previewChannelId = null; livePreview.stop(); previewJob?.cancel(); snapshotJob?.cancel(); image.setImageDrawable(null); previewName.text = ""; previewShow.text = ""; previewTime.text = ""; previewDesc.text = ""; previewTag.text = ""; bar.progress = 0 }
-    private fun play(ch: Channel) { previewChannelId = null; livePreview.release(); activity.startActivityForResult(Intent(activity, PlayerActivity::class.java).putExtra("id", ch.id).putExtra("ids", filtered.map { it.id }.toLongArray()), 1) }
+    private fun play(ch: Channel, fullscreen: Boolean = false) { previewChannelId = null; livePreview.release(); activity.startActivityForResult(Intent(activity, PlayerActivity::class.java).putExtra("id", ch.id).putExtra("fullscreen", fullscreen).putExtra("ids", filtered.map { it.id }.toLongArray()), 1) }
     private fun schedule(ch: Channel) { activity.startActivity(Intent(activity, ScheduleActivity::class.java).putExtra("id", ch.id).putExtra("name", ch.name).putExtra("display_name", Catalog.label(ch)).putExtra("logo", ch.logo)
                         .putExtra("epg_id", ch.epgId.ifEmpty { ch.tvgId }).putExtra("slug", ch.slug).putExtra("channel_number", ch.order).putExtra("language", ch.lang).putExtra("hd", ch.hd).putExtra("category", ch.cat).putExtra("ids", filtered.map { it.id }.toLongArray())) }
 

@@ -20,7 +20,7 @@ import androidx.recyclerview.widget.RecyclerView
 
 /** Free TV: the iptv-org India playlist. Same layout as Live TV (categories | channels | preview), without a programme guide. */
 open class FreeTvActivity : Activity() {
-    private companion object { const val REQ_PLAY = 1 }
+    private companion object { const val REQ_PLAY = 1; const val HD_CATEGORY = "__vistaar_hd_channels__" }
     /** The HD tab reuses this screen with a different channel pool. */
     protected open val hdOnly = false
     protected open fun pool(): List<Channel> = Catalog.freeChannels()
@@ -54,6 +54,7 @@ open class FreeTvActivity : Activity() {
     private var channels: List<Channel> = emptyList()
     private var previewCh: Channel? = null
     private val pp by lazy { PreviewPlayer(this) }
+    private var previewMuted = true
     private val ui = Handler(Looper.getMainLooper())
 
     override fun onCreate(b: Bundle?) {
@@ -73,8 +74,8 @@ open class FreeTvActivity : Activity() {
         val watchBtn = LinearLayout(this).apply {
             gravity = Gravity.CENTER; focusSkin(px(14), N.FILL, 1.04f); setPadding(px(28), 0, px(28), 0)
             addView(icon(R.drawable.ic_play, 22, N.TEXT, "p"), LinearLayout.LayoutParams(px(22), px(22)))
-            addView(if (mobile) mobileText("Watch", 14, bold = true) else txt("Watch", 22, N.TEXT, 500, tag = "p"), LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(12) })
-            setOnClickListener { previewCh?.let { play(it) } }
+            addView(if (mobile) mobileText("Full screen", 14, bold = true) else txt("Full screen", 22, N.TEXT, 500, tag = "p"), LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(12) })
+            setOnClickListener { previewCh?.let { play(it, fullscreen = true) } }
         }
         val artBox = FrameLayout(this).apply {
             clipRound(px(24))
@@ -84,6 +85,16 @@ open class FreeTvActivity : Activity() {
             addView(if (mobile) mobileBadge() else liveBadge(), FrameLayout.LayoutParams(-2, -2).apply { setMargins(px(20), px(20), 0, 0) })
             addView(pLogo, FrameLayout.LayoutParams(size(64, 36), size(64, 36), Gravity.BOTTOM).apply { setMargins(px(20), 0, 0, px(20)) })
             addView(pCat, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, px(20), px(24)) })
+            addView(android.widget.ImageView(context).apply {
+                setImageResource(R.drawable.ic_preview_muted); setColorFilter(Color.WHITE)
+                val pad = size(9, 6); setPadding(pad, pad, pad, pad); background = rr(0xAA16191F.toInt(), size(20, 14))
+                contentDescription = "Unmute preview"
+                setOnClickListener {
+                    previewMuted = !previewMuted; pp.setMuted(previewMuted)
+                    setImageResource(if (previewMuted) R.drawable.ic_preview_muted else R.drawable.ic_audio)
+                    contentDescription = if (previewMuted) "Unmute preview" else "Mute preview"
+                }
+            }, FrameLayout.LayoutParams(size(44, 28), size(44, 28), Gravity.TOP or Gravity.END).apply { setMargins(0, size(20, 4), size(20, 4), 0) })
         }
         val aside = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -132,23 +143,27 @@ open class FreeTvActivity : Activity() {
 
     override fun onPause() { super.onPause(); Catalog.onChange = null; pp.release() }
 
-    private fun play(ch: Channel) { startActivityForResult(Intent(this, PlayerActivity::class.java).putExtra("id", ch.id).putExtra("hd", hdOnly).putExtra("ids", channels.map { it.id }.toLongArray()), REQ_PLAY) }
+    private fun play(ch: Channel, fullscreen: Boolean = false) { pp.release(); startActivityForResult(Intent(this, PlayerActivity::class.java).putExtra("id", ch.id).putExtra("fullscreen", fullscreen).putExtra("hd", hdOnly).putExtra("ids", channels.map { it.id }.toLongArray()), REQ_PLAY) }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
         super.onActivityResult(req, res, data)
-        if (req == REQ_PLAY) data?.getLongExtra("id", -1)?.let { if (it >= 0) chList.focusPosition(channels.indexOfFirst { c -> c.id == it }) }
+        if (req == REQ_PLAY && data?.hasExtra("id") == true) {
+            val pos = channels.indexOfFirst { it.id == data.getLongExtra("id", 0) }
+            if (pos >= 0) { preview(channels[pos]); chList.smoothScrollToPosition(pos); chList.focusPosition(pos) }
+        }
     }
 
     private fun refresh() {
         header.update()
         val all = pool()
+        val hdChannels = (Catalog.playableChannels() + all).filter { it.hd }.distinctBy { it.id }
         val counts = all.groupingBy { catOf(it) }.eachCount()
         val names = catOrder(counts).let { l -> orderKey?.let { Order.arrange(l, it) { n -> n } } ?: l }
-        val newCats = listOf(Cat(null, all.size)) + names.map { Cat(it, counts.getValue(it)) }
+        val newCats = listOf(Cat(null, all.size)) + (if (!hdOnly) listOf(Cat(HD_CATEGORY, hdChannels.size)) else emptyList()) + names.map { Cat(it, counts.getValue(it)) }
         if (newCats != cats) { cats = newCats; catList.adapter?.notifyDataSetChanged() }
         if (cats.none { it.name == cat }) cat = null
-        val newList = if (cat == null) all else all.filter { catOf(it) == cat }
+        val newList = when { cat == null -> all; !hdOnly && cat == HD_CATEGORY -> hdChannels; else -> all.filter { catOf(it) == cat } }
         val firstFill = channels.isEmpty() && newList.isNotEmpty()
         if (newList != channels) { channels = newList; chList.adapter?.notifyDataSetChanged() }
         empty.text = when {
@@ -227,7 +242,7 @@ open class FreeTvActivity : Activity() {
         override fun onBindViewHolder(h: RecyclerView.ViewHolder, p: Int) {
             val c = cats[p]; val row = h.itemView as LinearLayout
             row.tag = c
-            (row.getChildAt(0) as TextView).text = c.name ?: "All channels"
+            (row.getChildAt(0) as TextView).text = when (c.name) { null -> "All channels"; HD_CATEGORY -> "HD channels"; else -> c.name }
             (row.getChildAt(1) as TextView).text = if (mover.on && p == mover.cur) "▲▼" else c.count.toString()
             row.paintCat(px(14), c.name == cat, row.isFocused)
             if (mover.on && p == mover.cur) row.lifted(px(14), true)

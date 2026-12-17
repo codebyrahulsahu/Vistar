@@ -373,7 +373,7 @@ class PlayerActivity : Activity() {
         if (index < 0) return finish()
         activeChannelNumbers = channels.map { Catalog.numberOf(it.id) }
         if (phone) {
-            landscapeFullscreen = b?.getBoolean("landscapeFullscreen") == true
+            landscapeFullscreen = b?.getBoolean("landscapeFullscreen") ?: intent.getBooleanExtra("fullscreen", false)
             browseExpanded = b?.getBoolean("browseExpanded", true) ?: true
             requestedOrientation = if (landscapeFullscreen) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
@@ -794,14 +794,20 @@ class PlayerActivity : Activity() {
         browseChannelList.visibility = if (browseExpanded) View.VISIBLE else View.GONE
         browseChannelList.alpha = if (browseExpanded) 1f else 0f
         browseChannelList.removeAllViews(); browseCards.clear()
-        browseMatches = browseChannels(channels, channels[index], Free.cats, GENRES)
+        val current = channels[index]
+        val matching = browseChannels(channels, current, Free.cats, GENRES).map { it.id }.toSet()
+        browseMatches = channels.filter { it.id == current.id || it.id in matching }.distinctBy { it.id }
         appendBrowseCards()
         browseChannelList.post { updateVisibleBrowseSnapshots() }
     }
 
     private fun appendBrowseCards() {
         browseMatches.drop(browseCards.size).take(12).forEach { ch ->
-            val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; isFocusable = true }
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; isFocusable = true
+                isSelected = ch.id == channels[index].id
+                if (isSelected) background = rr(Color.TRANSPARENT, dp(14), N.ACCENT, dp(1))
+            }
             val image = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
             val pin = ImageView(this).apply { setImageResource(R.drawable.ic_star); setColorFilter(Color.WHITE); background = rr(0xAA16191F.toInt(), dp(9)); setPadding(dp(4), dp(4), dp(4), dp(4)); visibility = if (Catalog.isFav(ch.id)) View.VISIBLE else View.GONE }
             val thumbnail = object : FrameLayout(this) {
@@ -846,6 +852,32 @@ class PlayerActivity : Activity() {
             browseCards.add(browseCard)
             browseChannelList.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(22) })
         }
+    }
+
+    /** Materialize cards in small batches and reveal the active channel after a manual zap. */
+    private fun revealActiveBrowseChannel() {
+        if (!phone || !portraitPlayer || !browseExpanded || !::browseChannelList.isInitialized) return
+        val id = channels.getOrNull(index)?.id ?: return
+        fun step() {
+            if (isFinishing || isDestroyed || !browseExpanded || channels.getOrNull(index)?.id != id) return
+            val position = browseMatches.indexOfFirst { it.id == id }
+            if (position < 0) return
+            if (position >= browseCards.size) {
+                val before = browseCards.size
+                appendBrowseCards()
+                if (browseCards.size > before) browseChannelList.post { step() }
+            } else {
+                val item = browseChannelList.getChildAt(position) ?: return
+                item.post {
+                    if (!isFinishing && channels.getOrNull(index)?.id == id) {
+                        val rect = Rect(); item.getDrawingRect(rect)
+                        portraitDetails.offsetDescendantRectToMyCoords(item, rect)
+                        portraitDetails.smoothScrollTo(0, rect.top)
+                    }
+                }
+            }
+        }
+        browseChannelList.post { step() }
     }
 
     private fun toggleBrowseChannels() {
@@ -1811,6 +1843,7 @@ class PlayerActivity : Activity() {
         player.stop()
         player.playWhenReady = true
         tune(target, restore = false)
+        revealActiveBrowseChannel()
     }
 
     /** Zaps to channel index [i]; while watching catch-up, asks first so an accidental press can't lose the viewer's place. */

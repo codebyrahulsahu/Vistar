@@ -435,14 +435,14 @@ internal fun Activity.goTo(cls: Class<*>) {
 
 /** The header tabs this viewer has, in their saved order. Free-only mode has no Jio channels or guide. */
 internal fun navTabs(): List<Pair<String, Class<out Activity>>> {
-    val jio = Store.loggedIn
-    val tabs: List<Pair<String, Class<out Activity>>> = listOf("Home" to HomeActivity::class.java, "Jio TV" to LiveTvActivity::class.java, "Free TV" to FreeTvActivity::class.java,
-        "HD" to HdTvActivity::class.java, "Guide" to GuideActivity::class.java, "Favourites" to FavoritesActivity::class.java)
-    return Order.arrange(tabs.filter { jio || it.second != GuideActivity::class.java }, "tabs") { it.first }
+    val tabs: List<Pair<String, Class<out Activity>>> = listOf("Home" to HomeActivity::class.java,
+        "Jio TV" to LiveTvActivity::class.java, "TV" to FreeTvActivity::class.java,
+        "Favourites" to FavoritesActivity::class.java)
+    return Order.arrange(tabs, "tabs") { if (it.first == "TV") "Free TV" else it.first }
 }
 
 /** The tab to open on: the one chosen in Settings, or Home while that one isn't available (Jio TV and Guide when signed out). */
-internal fun startTab(): Pair<String, Class<out Activity>> = navTabs().firstOrNull { it.first == Store.startTab } ?: ("Home" to HomeActivity::class.java)
+internal fun startTab(): Pair<String, Class<out Activity>> = navTabs().firstOrNull { it.first == Store.startTab || (it.first == "TV" && Store.startTab == "Free TV") } ?: ("Home" to HomeActivity::class.java)
 
 /** Logo, pill navigation, and on the right: scan status, clock, refresh and settings. Identical on every main screen. */
 class Header(private val a: Activity, private val current: Class<*>) {

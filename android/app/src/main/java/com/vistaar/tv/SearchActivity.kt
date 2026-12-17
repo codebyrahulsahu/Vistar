@@ -55,7 +55,7 @@ class SearchActivity : Activity(), RemoteText {
             for ((name, res, dest) in listOf(
                 Triple("Search", R.drawable.ic_search, SearchActivity::class.java),
                 Triple("Jio TV", R.drawable.ic_channels, LiveTvActivity::class.java),
-                Triple("Free TV", R.drawable.ic_channels, FreeTvActivity::class.java),
+                Triple("TV", R.drawable.ic_channels, FreeTvActivity::class.java),
                 Triple("Favourites", R.drawable.ic_star, FavoritesActivity::class.java)
             )) {
                 val selected = dest == SearchActivity::class.java
