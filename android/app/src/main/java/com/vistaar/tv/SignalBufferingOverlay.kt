@@ -1,102 +1,154 @@
 package com.vistaar.tv
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Movie
-import android.graphics.drawable.GradientDrawable
+import android.graphics.Paint
 import android.os.SystemClock
-import android.view.Gravity
 import android.view.View
-import android.view.animation.AccelerateInterpolator
-import android.view.animation.DecelerateInterpolator
-import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.TextView
+import android.view.animation.LinearInterpolator
+import java.io.ByteArrayOutputStream
 
-/** Non-interactive mobile buffering layer; the GIF is decoded only while it is visible. */
-internal class SignalBufferingOverlay(context: Context) : FrameLayout(context) {
-    private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
-    private val picture = GifView(context)
-    private val content = LinearLayout(context).apply {
-        orientation = LinearLayout.VERTICAL
-        gravity = Gravity.CENTER
-        background = GradientDrawable().apply {
-            setColor(0x44191C24); cornerRadius = dp(24).toFloat()
-            setStroke(dp(1), 0x33FFFFFF)
-        }
-        addView(picture, LinearLayout.LayoutParams(-1, 0, 1f))
-        addView(LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-            setPadding(dp(8), dp(3), dp(8), dp(3))
-            background = GradientDrawable().apply { setColor(0xCC14171D.toInt()); cornerRadius = dp(20).toFloat() }
-            addView(label("Signal kheench ke laa rahe hain... Bas thoda aur!", 11f, Color.WHITE))
-            addView(label("Tugging the LIVE signal back... Loading...", 9f, 0xFFBFC3CA.toInt()))
-        }, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(3) })
-    }
+/** A non-interactive overlay drawn entirely within the mobile video viewport. */
+internal class SignalBufferingOverlay(context: Context) : View(context) {
+    private enum class State { IDLE, ENTERING, TEASING, PLAY_DEAD_KO }
+    private var state = State.IDLE
+    private var currentOffsetX = 0f
+    private var movement: ValueAnimator? = null
+    private var walk: LocalWebp? = null
+    private var tease: LocalWebp? = null
+    private var ko: LocalWebp? = null
+    private var phaseStarted = 0L
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val redraw = Runnable { invalidate() }
 
-    private fun label(value: String, size: Float, color: Int) = TextView(context).apply {
-        text = value; textSize = size; setTextColor(color); gravity = Gravity.CENTER
-        maxLines = 1; includeFontPadding = false
-    }
-
-    init {
-        visibility = View.GONE
-        isClickable = false; isFocusable = false
-        setBackgroundColor(0x66000000)
-        addView(content, LayoutParams(dp(250), dp(140), Gravity.CENTER))
-    }
-
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        super.onSizeChanged(w, h, oldw, oldh)
-        // Leave the header and the bottom control row clear in both orientations.
-        val availableHeight = (h - dp(104)).coerceAtLeast(dp(50))
-        val width = minOf((w * .90f).toInt(), dp(520))
-        val height = minOf(availableHeight, (width * .56f).toInt() + dp(38))
-        content.layoutParams = LayoutParams(width, height, Gravity.CENTER)
-    }
+    init { visibility = GONE; isClickable = false; isFocusable = false }
 
     fun show() {
-        animate().cancel(); content.animate().cancel()
-        if (visibility == View.VISIBLE && alpha == 1f) return
-        picture.start()
-        visibility = View.VISIBLE; alpha = 0f
-        content.scaleX = .92f; content.scaleY = .92f
-        animate().alpha(1f).setDuration(300).setInterpolator(DecelerateInterpolator()).start()
-        content.animate().scaleX(1f).scaleY(1f).setDuration(300).setInterpolator(DecelerateInterpolator()).start()
+        hide(true)
+        if (width <= 0 || height <= 0) return
+        walk = LocalWebp(context, R.raw.gremlin_walk)
+        state = State.ENTERING
+        visibility = VISIBLE
+        phaseStarted = SystemClock.uptimeMillis()
+        currentOffsetX = width * .55f
+        movement = ValueAnimator.ofFloat(currentOffsetX, 0f).apply {
+            duration = 3000
+            interpolator = LinearInterpolator()
+            addUpdateListener { currentOffsetX = it.animatedValue as Float; invalidate() }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (state != State.ENTERING) return
+                    currentOffsetX = 0f
+                    tease = LocalWebp(context, R.raw.gremlin_tease)
+                    phaseStarted = SystemClock.uptimeMillis()
+                    state = State.TEASING
+                    invalidate()
+                }
+            })
+            start()
+        }
+        invalidate()
     }
 
+    /** Only a successful resume triggers KO; all other exits clear immediately. */
     fun hide(immediate: Boolean = false) {
-        animate().cancel(); content.animate().cancel()
-        if (visibility != View.VISIBLE || immediate) {
-            visibility = View.GONE; picture.stop(); return
+        if (!immediate && state == State.PLAY_DEAD_KO) return
+        if (!immediate && (state == State.ENTERING || state == State.TEASING)) {
+            // Change state before cancel: ValueAnimator invokes onAnimationEnd on cancel.
+            state = State.PLAY_DEAD_KO
+            movement?.cancel(); movement = null
+            walk?.release(); walk = null
+            tease?.release(); tease = null
+            ko = LocalWebp(context, R.raw.gremlin_ko)
+            phaseStarted = SystemClock.uptimeMillis()
+            invalidate()
+            return
         }
-        content.animate().scaleX(.95f).scaleY(.95f).setDuration(250).setInterpolator(AccelerateInterpolator()).start()
-        animate().alpha(0f).setDuration(250).setInterpolator(AccelerateInterpolator()).withEndAction {
-            visibility = View.GONE; picture.stop()
-        }.start()
+        state = State.IDLE
+        movement?.cancel(); movement = null
+        removeCallbacks(redraw)
+        walk?.release(); walk = null
+        tease?.release(); tease = null
+        ko?.release(); ko = null
+        visibility = GONE
     }
 
-    private class GifView(context: Context) : View(context) {
-        init { setLayerType(View.LAYER_TYPE_SOFTWARE, null) }
-        private var movie: Movie? = null
-        private var started = 0L
-        fun start() {
-            if (movie == null) movie = resources.openRawResource(R.raw.signal_tug).use { Movie.decodeStream(it) }
-            started = SystemClock.uptimeMillis(); invalidate()
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val elapsed = SystemClock.uptimeMillis() - phaseStarted
+        when (state) {
+            State.ENTERING -> drawFrame(canvas, walk, elapsed, 255, true)
+            State.TEASING -> {
+                if (elapsed < 200) drawFrame(canvas, walk, elapsed, (255 * (200 - elapsed) / 200).toInt(), true)
+                else if (walk != null) { walk?.release(); walk = null }
+                drawFrame(canvas, tease, elapsed, (255 * elapsed / 200).toInt().coerceAtMost(255), true)
+            }
+            State.PLAY_DEAD_KO -> {
+                if (elapsed >= 800) { hide(true); return }
+                val alpha = if (elapsed < 550) 255 else (255 * (800 - elapsed) / 250).toInt()
+                drawFrame(canvas, ko, elapsed, alpha, false)
+            }
+            State.IDLE -> return
         }
-        fun stop() { movie = null; removeCallbacks(redraw) }
-        private val redraw = Runnable { invalidate() }
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            val animation = movie ?: return
-            val duration = animation.duration().takeIf { it > 0 } ?: 4000
-            animation.setTime(((SystemClock.uptimeMillis() - started) % duration).toInt())
-            val scale = minOf(width.toFloat() / animation.width(), height.toFloat() / animation.height())
-            canvas.save()
-            canvas.translate((width - animation.width() * scale) / 2f, (height - animation.height() * scale) / 2f)
-            canvas.scale(scale, scale); animation.draw(canvas, 0f, 0f); canvas.restore()
-            postDelayed(redraw, 42)
+        removeCallbacks(redraw)
+        postDelayed(redraw, 33)
+    }
+
+    private fun drawFrame(canvas: Canvas, asset: LocalWebp?, elapsed: Long, alpha: Int, loop: Boolean) {
+        val bitmap = asset?.frame(elapsed, loop) ?: return
+        // The source has transparent padding: the visible character occupies about 70% of its height.
+        val portrait = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT
+        val targetHeight = height * if (portrait) .42f else .54f
+        val scale = targetHeight / bitmap.height
+        val left = width / 2f + currentOffsetX - bitmap.width * scale / 2f
+        val top = (height - targetHeight) / 2f
+        paint.alpha = alpha.coerceIn(0, 255)
+        canvas.save(); canvas.translate(left, top); canvas.scale(scale, scale)
+        canvas.drawBitmap(bitmap, 0f, 0f, paint); canvas.restore()
+    }
+
+    /** Decodes our independent full-frame WebPs on all supported Android versions (including API 23–27). */
+    private class LocalWebp(context: Context, resource: Int) {
+        private data class Frame(val bytes: ByteArray, val duration: Int, var bitmap: Bitmap? = null)
+        private val frames = mutableListOf<Frame>()
+        private var totalDuration = 0
+
+        init {
+            val bytes = context.resources.openRawResource(resource).use { it.readBytes() }
+            fun intAt(i: Int) = (bytes[i].toInt() and 255) or ((bytes[i + 1].toInt() and 255) shl 8) or
+                ((bytes[i + 2].toInt() and 255) shl 16) or ((bytes[i + 3].toInt() and 255) shl 24)
+            var pos = 12
+            while (pos + 8 <= bytes.size) {
+                val size = intAt(pos + 4)
+                if (size < 0 || pos + 8L + size > bytes.size) break
+                if (bytes[pos] == 'A'.code.toByte() && bytes[pos + 1] == 'N'.code.toByte() &&
+                    bytes[pos + 2] == 'M'.code.toByte() && bytes[pos + 3] == 'F'.code.toByte() && size >= 16) {
+                    val payload = pos + 8
+                    val duration = (bytes[payload + 12].toInt() and 255) or ((bytes[payload + 13].toInt() and 255) shl 8) or ((bytes[payload + 14].toInt() and 255) shl 16)
+                    val image = bytes.copyOfRange(payload + 16, payload + size)
+                    val out = ByteArrayOutputStream()
+                    out.write(byteArrayOf(82, 73, 70, 70)) // RIFF
+                    val len = image.size + 4
+                    out.write(byteArrayOf(len.toByte(), (len shr 8).toByte(), (len shr 16).toByte(), (len shr 24).toByte()))
+                    out.write(byteArrayOf(87, 69, 66, 80)); out.write(image) // WEBP + VP8L
+                    val d = duration.coerceAtLeast(1)
+                    frames.add(Frame(out.toByteArray(), d)); totalDuration += d
+                }
+                pos += 8 + size + (size and 1)
+            }
         }
+
+        fun frame(elapsed: Long, loop: Boolean): Bitmap? {
+            if (frames.isEmpty()) return null
+            var time = if (loop) elapsed % totalDuration else elapsed.coerceAtMost((totalDuration - 1).toLong())
+            val selected = frames.firstOrNull { f -> if (time < f.duration) true else { time -= f.duration; false } } ?: frames.last()
+            return selected.bitmap ?: BitmapFactory.decodeByteArray(selected.bytes, 0, selected.bytes.size)?.also { selected.bitmap = it }
+        }
+        fun release() { frames.forEach { it.bitmap?.recycle(); it.bitmap = null }; frames.clear() }
     }
 }

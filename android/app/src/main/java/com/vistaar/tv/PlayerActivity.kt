@@ -260,10 +260,18 @@ class PlayerActivity : Activity() {
     private fun updateBuffering() {
         if (shouldShowBuffering()) {
             if (!bufferingRequested) {
+                // A new buffering episode supersedes any KO still finishing.
+                bufferingOverlay.hide(true)
                 bufferingRequested = true
                 ui.postDelayed(showBuffering, 1200)
             }
-        } else hideBuffering(!::player.isInitialized || !player.playWhenReady || player.playerError != null)
+        } else {
+            val resumed = ::player.isInitialized && playerScreenStarted && !isFinishing &&
+                replay == null && player.playWhenReady && player.playbackState == Player.STATE_READY &&
+                player.playerError == null && (!::errorCard.isInitialized || !errorShown) &&
+                !(Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode)
+            hideBuffering(!resumed)
+        }
     }
 
     private fun hideBuffering(immediate: Boolean) {
@@ -1102,6 +1110,7 @@ class PlayerActivity : Activity() {
                     resolvedGeneration = g
                     player.setMediaSource(Streams.source(ch, play, cur?.srno ?: 0, persistLive = true))
                     player.prepare()
+                    updateBuffering()
                     showInfo()
                     prefetch(index + 1); prefetch(index - 1)
                 }
@@ -1144,6 +1153,7 @@ class PlayerActivity : Activity() {
                     if (g != gen) return@runOnUiThread
                     player.setMediaSource(Streams.source(ch, r.play, p.srno))
                     player.prepare()
+                    updateBuffering()
                     showInfo()
                     prefetch(index + 1); prefetch(index - 1)
                 }
