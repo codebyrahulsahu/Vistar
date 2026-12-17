@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
@@ -43,6 +44,7 @@ class ScheduleActivity : Activity() {
     private lateinit var empty: TextView
     private lateinit var adapter: ScheduleAdapter
     private var all: List<Program> = emptyList()
+    private val jioToday = MutableStateFlow<List<Program>?>(null)
     private var selectedDay = 0L
     private var pending: Program? = null
     private val permissionCode = 821
@@ -58,7 +60,7 @@ class ScheduleActivity : Activity() {
         selectedDay = state?.getLong("day") ?: dayStart(System.currentTimeMillis())
         adapter = ScheduleAdapter()
         days = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        empty = mobileText("No schedule available", 14, N.MUTED).apply {
+        empty = mobileText("No schedule available for ${intent.getStringExtra("display_name") ?: channel.name}", 14, N.MUTED).apply {
             gravity = Gravity.CENTER; visibility = View.GONE; setPadding(dp(16), dp(30), dp(16), dp(30))
         }
         val list = RecyclerView(this).apply { layoutManager = LinearLayoutManager(context); adapter = this@ScheduleActivity.adapter; itemAnimator = null }
@@ -118,11 +120,19 @@ class ScheduleActivity : Activity() {
 
     private fun observeSchedule() {
         scope.launch {
+            val selected = ScheduleChannel(channel.id, intent.getStringExtra("epg_id").orEmpty(),
+                intent.getStringExtra("slug").orEmpty(), intent.getIntExtra("channel_number", 0), channel.name)
+            jioToday.value = withContext(Dispatchers.IO) { Api.scheduleEpg(selected, dayStart(System.currentTimeMillis())) }
+        }
+        scope.launch {
             try {
                 val dao = withContext(Dispatchers.IO) { XmltvDatabase.get(applicationContext).programmes() }
                 val clock = flow { while (true) { emit(System.currentTimeMillis()); delay(30_000) } }
-                dao.observe(channel.id).combine(clock) { entries, _ ->
-                    entries.map { Program(0, it.title, "", it.startTimeMs, it.stopTimeMs, it.description) }
+                dao.observe(channel.id).combine(clock) { entries, _ -> entries }.combine(jioToday) { entries, remote ->
+                    val today = dayStart(System.currentTimeMillis())
+                    val tomorrow = Calendar.getInstance().apply { timeInMillis = today; add(Calendar.DAY_OF_YEAR, 1) }.timeInMillis
+                    val local = entries.map { Program(0, it.title, "", it.startTimeMs, it.stopTimeMs, it.description) }
+                    if (remote == null) local else local.filter { it.start >= tomorrow || it.end <= today } + remote
                 }.flowOn(Dispatchers.Default).collect { programmes -> all = programmes; render() }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { all = emptyList(); render() }

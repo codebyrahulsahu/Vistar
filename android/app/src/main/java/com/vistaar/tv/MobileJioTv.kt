@@ -43,6 +43,10 @@ internal class ChannelTapTracker(private val timeoutMs: Long) {
 /** Portrait three-column Jio TV browser. Data and preview artwork are read from local caches only. */
 internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val livePreview = PreviewPlayer(activity, releaseOnError = true)
+    private var previewChannelId: Long? = null
+    private var previewMuted = true
+    private var active = false
     private var previewJob: Job? = null
     private var snapshotJob: Job? = null
     private var all: List<Channel> = emptyList()
@@ -128,7 +132,19 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
         }.apply {
             background = rr(N.SURFACE, dp(8)); clipRound(dp(8))
             addView(previewLogo, FrameLayout.LayoutParams(dp(48), dp(40), Gravity.CENTER))
-            addView(image, FrameLayout.LayoutParams(-1, -1))
+            addView(livePreview.view, FrameLayout.LayoutParams(-1, -1))
+            addView(ImageView(context).apply {
+                setImageResource(R.drawable.ic_audio); setColorFilter(Color.WHITE)
+                setPadding(dp(6), dp(6), dp(6), dp(6)); background = rr(0xAA16191F.toInt(), dp(14))
+                alpha = .65f; contentDescription = "Unmute preview"
+                setOnClickListener {
+                    previewMuted = !previewMuted; livePreview.setMuted(previewMuted)
+                    alpha = if (previewMuted) .65f else 1f
+                    contentDescription = if (previewMuted) "Unmute preview" else "Mute preview"
+                    setImageResource(if (previewMuted) R.drawable.ic_preview_muted else R.drawable.ic_audio)
+                }
+                setImageResource(R.drawable.ic_preview_muted)
+            }, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(4), dp(4)) })
             addView(text("LIVE", 9, Color.WHITE, true).apply { setPadding(dp(4), dp(2), dp(4), dp(2)); background = rr(N.LIVE, dp(4)) },
                 FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, dp(4), dp(4), 0) })
         }
@@ -149,14 +165,15 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
     }
 
     fun resume() {
+        active = true
         Catalog.onChange = { updateChannels() }
         Catalog.start(false)
         updateChannels()
     }
-    fun pause() { channelTaps.reset(); Catalog.onChange = null; previewJob?.cancel(); snapshotJob?.cancel() }
+    fun pause() { active = false; previewChannelId = null; livePreview.release(); channelTaps.reset(); Catalog.onChange = null; previewJob?.cancel(); snapshotJob?.cancel() }
     private fun updateChannels() { all = Catalog.playableChannels(); refresh() }
     fun save(out: Bundle) { out.putBoolean("mobileGenre", genre); out.putInt("mobileCategory", category); out.putLong("mobileSelected", selectedId) }
-    fun close() { previewJob?.cancel(); snapshotJob?.cancel(); scope.cancel() }
+    fun close() { active = false; livePreview.close(); previewJob?.cancel(); snapshotJob?.cancel(); scope.cancel() }
     private fun selected() = filtered.firstOrNull { it.id == selectedId }
     private fun switchMode(value: Boolean) { if (genre != value) { channelTaps.reset(); genre = value; category = -1; Store.prefs.edit().putBoolean("liveByGenre", value).apply(); refresh() } }
     private fun key(ch: Channel) = if (genre) (if (ch.cat in GENRES) ch.cat else 0) else ch.lang
@@ -175,14 +192,11 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
     }
     fun select(id: Long) { if (filtered.any { it.id == id }) { selectedId = id; channelAdapter.notifyDataSetChanged(); selected()?.let(::bindPreview) } }
     private fun bindPreview(ch: Channel) {
-        previewJob?.cancel(); snapshotJob?.cancel(); image.setImageDrawable(null); previewLogo.bindCached(ch)
+        previewJob?.cancel(); snapshotJob?.cancel(); image.setImageDrawable(null); previewLogo.bind(ch)
+        if (active && previewChannelId != ch.id) { previewChannelId = ch.id; livePreview.show(ch) }
         previewName.text = "${Catalog.numberOf(ch.id)} · ${Catalog.label(ch)}"
         previewTag.text = listOfNotNull(langName(ch.lang), if (ch.hd) "HD" else null).joinToString(" · ")
         previewShow.text = ""; previewTime.text = ""; previewDesc.text = ""; bar.progress = 0
-        snapshotJob = scope.launch {
-            val bitmap = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(File(activity.cacheDir, "browse-snapshots-v1/${ch.id}.jpg").path) }
-            if (selectedId == ch.id && bitmap != null) image.setImageBitmap(bitmap)
-        }
         previewJob = scope.launch {
             try {
                 val dao = withContext(Dispatchers.IO) { XmltvDatabase.get(activity).programmes() }
@@ -196,9 +210,10 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { }
         }
     }
-    private fun clearPreview() { previewJob?.cancel(); snapshotJob?.cancel(); image.setImageDrawable(null); previewName.text = ""; previewShow.text = ""; previewTime.text = ""; previewDesc.text = ""; previewTag.text = ""; bar.progress = 0 }
-    private fun play(ch: Channel) { activity.startActivityForResult(Intent(activity, PlayerActivity::class.java).putExtra("id", ch.id).putExtra("ids", filtered.map { it.id }.toLongArray()), 1) }
-    private fun schedule(ch: Channel) { activity.startActivity(Intent(activity, ScheduleActivity::class.java).putExtra("id", ch.id).putExtra("name", ch.name).putExtra("logo", ch.logo).putExtra("language", ch.lang).putExtra("hd", ch.hd).putExtra("category", ch.cat).putExtra("ids", filtered.map { it.id }.toLongArray())) }
+    private fun clearPreview() { previewChannelId = null; livePreview.stop(); previewJob?.cancel(); snapshotJob?.cancel(); image.setImageDrawable(null); previewName.text = ""; previewShow.text = ""; previewTime.text = ""; previewDesc.text = ""; previewTag.text = ""; bar.progress = 0 }
+    private fun play(ch: Channel) { previewChannelId = null; livePreview.release(); activity.startActivityForResult(Intent(activity, PlayerActivity::class.java).putExtra("id", ch.id).putExtra("ids", filtered.map { it.id }.toLongArray()), 1) }
+    private fun schedule(ch: Channel) { activity.startActivity(Intent(activity, ScheduleActivity::class.java).putExtra("id", ch.id).putExtra("name", ch.name).putExtra("display_name", Catalog.label(ch)).putExtra("logo", ch.logo)
+                        .putExtra("epg_id", ch.epgId.ifEmpty { ch.tvgId }).putExtra("slug", ch.slug).putExtra("channel_number", ch.order).putExtra("language", ch.lang).putExtra("hd", ch.hd).putExtra("category", ch.cat).putExtra("ids", filtered.map { it.id }.toLongArray())) }
 
     private inner class CategoryAdapter : RecyclerView.Adapter<CategoryAdapter.Holder>() {
         var items = listOf<Triple<Int, String, Int>>()

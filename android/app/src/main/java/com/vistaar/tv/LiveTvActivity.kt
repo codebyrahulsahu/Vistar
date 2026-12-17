@@ -47,7 +47,9 @@ class LiveTvActivity : Activity() {
     private var cat = -1
     private var channels: List<Channel> = emptyList()
     private var previewCh: Channel? = null
-    private val pp by lazy { PreviewPlayer(this) }
+    private val previewPlayer = lazy { PreviewPlayer(this) }
+    private val pp by previewPlayer
+    private var previewMuted = true
     private var byGenre = true
     private lateinit var tabGenre: LinearLayout
     private lateinit var tabLang: LinearLayout
@@ -86,7 +88,8 @@ class LiveTvActivity : Activity() {
             addView(txt("Schedule", 22, N.TEXT2, 500, tag = "p")); setOnClickListener {
                 val ch = previewCh ?: return@setOnClickListener
                 startActivity(Intent(this@LiveTvActivity, ScheduleActivity::class.java)
-                    .putExtra("id", ch.id).putExtra("name", ch.name).putExtra("logo", ch.logo)
+                    .putExtra("id", ch.id).putExtra("name", ch.name).putExtra("display_name", Catalog.label(ch)).putExtra("logo", ch.logo)
+                        .putExtra("epg_id", ch.epgId.ifEmpty { ch.tvgId }).putExtra("slug", ch.slug).putExtra("channel_number", ch.order)
                     .putExtra("language", ch.lang).putExtra("hd", ch.hd).putExtra("category", ch.cat)
                     .putExtra("ids", channels.map { it.id }.toLongArray()))
             }
@@ -99,6 +102,16 @@ class LiveTvActivity : Activity() {
             addView(liveBadge(), FrameLayout.LayoutParams(-2, -2).apply { setMargins(px(20), px(20), 0, 0) })
             addView(pLogo, FrameLayout.LayoutParams(px(64), px(64), Gravity.BOTTOM).apply { setMargins(px(20), 0, 0, px(20)) })
             addView(pLang, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, px(20), px(24)) })
+            addView(android.widget.ImageView(context).apply {
+                setImageResource(R.drawable.ic_preview_muted); setColorFilter(Color.WHITE)
+                setPadding(px(9), px(9), px(9), px(9)); background = rr(0xAA16191F.toInt(), px(22))
+                contentDescription = "Unmute preview"
+                setOnClickListener {
+                    previewMuted = !previewMuted; pp.setMuted(previewMuted)
+                    setImageResource(if (previewMuted) R.drawable.ic_preview_muted else R.drawable.ic_audio)
+                    contentDescription = if (previewMuted) "Unmute preview" else "Mute preview"
+                }
+            }, FrameLayout.LayoutParams(px(44), px(44), Gravity.TOP or Gravity.END).apply { setMargins(0, px(20), px(20), 0) })
         }
         val aside = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -157,7 +170,7 @@ class LiveTvActivity : Activity() {
 
     override fun onPause() { super.onPause(); if (mobileJio != null) mobileJio?.pause() else { Catalog.onChange = null; pp.release() } }
     override fun onSaveInstanceState(out: Bundle) { mobileJio?.save(out); super.onSaveInstanceState(out) }
-    override fun onDestroy() { mobileJio?.close(); mobileJio = null; super.onDestroy() }
+    override fun onDestroy() { mobileJio?.close(); mobileJio = null; if (previewPlayer.isInitialized()) pp.close(); super.onDestroy() }
 
     private fun play(ch: Channel) { startActivityForResult(Intent(this, PlayerActivity::class.java).putExtra("id", ch.id).putExtra("ids", channels.map { it.id }.toLongArray()), REQ_PLAY) }
 
