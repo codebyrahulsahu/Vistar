@@ -105,11 +105,7 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
 
     private fun previewPanel() = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL; setPadding(dp(4), dp(4), dp(4), dp(8)); background = rr(N.SURFACE2, dp(10))
-        val watchOverlay = text("▶  Watch", 13, Color.WHITE, true).apply {
-            gravity = Gravity.CENTER; setPadding(dp(22), dp(12), dp(22), dp(12))
-            background = rr(0xAA090C14.toInt(), dp(18), 0x55FFFFFF, dp(1)); elevation = dp(4).toFloat()
-            setOnClickListener { selected()?.let(::play) }
-        }
+        val watchOverlay = previewWatchButton(activity) { selected()?.let(::play) }
         val art = object : FrameLayout(context) {
             override fun onMeasure(w: Int, h: Int) { val width = View.MeasureSpec.getSize(w); super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(width * 9 / 16, View.MeasureSpec.EXACTLY)) }
         }.apply {
