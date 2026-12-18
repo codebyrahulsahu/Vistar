@@ -57,6 +57,7 @@ class RenameActivity : Activity(), RemoteText {
         if (portraitMode) {
             val d = { v: Int -> mobileDp(v) }
             field.textSize = 17f
+            (field.parent as? android.view.ViewGroup)?.removeView(field)
             val mobileBox = LinearLayout(this).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(d(12), d(12), d(12), d(12))
