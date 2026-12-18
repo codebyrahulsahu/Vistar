@@ -96,13 +96,14 @@ open class FreeTvActivity : Activity() {
             if (!mobile) addView(txt("OK to watch  ·  Hold OK to favourite  ·  ◀ categories", 18, N.DIM), LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(20) })
         }
         if (mobile) {
-            val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK) }
-            root.addView(mobileNav(this::class.java) { Catalog.start(true); refresh() })
+            val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(N.BG) }
+            root.addView(mobileTopBar { Catalog.start(true); refresh() })
             root.addView(catList, LinearLayout.LayoutParams(-1, mobileDp(49)))
             root.addView(aside, LinearLayout.LayoutParams(-1, -2).apply { setMargins(mobileDp(12), mobileDp(4), mobileDp(12), mobileDp(6)) })
             root.addView(FrameLayout(this).apply {
                 addView(chList, FrameLayout.LayoutParams(-1, -1)); addView(empty, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
             }, LinearLayout.LayoutParams(-1, 0, 1f))
+            root.addView(mobileNav(this::class.java), LinearLayout.LayoutParams(-1, -2))
             setContentView(root)
             return
         }
