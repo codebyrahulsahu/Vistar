@@ -932,7 +932,7 @@ class PlayerActivity : Activity() {
 
     private fun togglePhoneFullscreen() {
         if (portraitPlayer) browseSnapshots?.pause()
-        landscapeFullscreen = portraitPlayer
+        landscapeFullscreen = !landscapeFullscreen
         requestedOrientation = if (landscapeFullscreen) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
     }
 
@@ -1849,7 +1849,7 @@ class PlayerActivity : Activity() {
         when {
             numberPad?.visibility == View.VISIBLE -> { numberPad?.visibility = View.GONE; resetMobileAutoHide() }
             controlsLocked -> { controlsLocked = false; showMobileControls(true) }
-            phone && !portraitPlayer -> togglePhoneFullscreen()
+            phone && landscapeFullscreen -> togglePhoneFullscreen()
             panelOpen -> closePanel()
             errorShown -> finish()
             barVisible -> { ui.removeCallbacks(hide); hud.visibility = View.GONE }
