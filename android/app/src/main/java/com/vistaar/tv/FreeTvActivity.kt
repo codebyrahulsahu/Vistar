@@ -74,12 +74,14 @@ open class FreeTvActivity : Activity() {
             gravity = Gravity.CENTER; focusSkin(px(14), N.FILL, 1.04f); setPadding(px(28), 0, px(28), 0)
             addView(icon(R.drawable.ic_play, 22, N.TEXT, "p"), LinearLayout.LayoutParams(px(22), px(22)))
             addView(if (mobile) mobileText("Watch", 14, bold = true) else txt("Watch", 22, N.TEXT, 500, tag = "p"), LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(12) })
+            background = rr(0xAA090C14.toInt(), px(18), 0x55FFFFFF, px(1)); elevation = px(4).toFloat()
             setOnClickListener { previewCh?.let { play(it) } }
         }
         val artBox = FrameLayout(this).apply {
             clipRound(px(24))
             addView(pArt, FrameLayout.LayoutParams(-1, -1))
             addView(pp.view, FrameLayout.LayoutParams(-1, -1))
+            addView(watchBtn, FrameLayout.LayoutParams(size(156, 54), size(54, 44), Gravity.CENTER))
             if (!mobile) addView(View(context).apply { background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x0007080A, 0xBF07080A.toInt())) }, FrameLayout.LayoutParams(-1, -1))
             addView(if (mobile) mobileBadge() else liveBadge(), FrameLayout.LayoutParams(-2, -2).apply { setMargins(px(20), px(20), 0, 0) })
             addView(pLogo, FrameLayout.LayoutParams(size(64, 36), size(64, 36), Gravity.BOTTOM).apply { setMargins(px(20), 0, 0, px(20)) })
@@ -106,7 +108,6 @@ open class FreeTvActivity : Activity() {
             addView(pTitle, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(8) })
             addView(pMeta, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(8) })
             addView(pNote, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(20) })
-            addView(LinearLayout(context).apply { noClip(); addView(watchBtn, LinearLayout.LayoutParams(-2, size(60, 44))) }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(24) })
             if (!mobile) addView(txt("OK to watch  ·  Hold OK to favourite  ·  ◀ categories", 18, N.DIM), LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(20) })
         }
         if (mobile) {
