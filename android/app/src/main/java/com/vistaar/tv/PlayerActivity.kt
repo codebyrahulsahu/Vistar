@@ -891,6 +891,7 @@ class PlayerActivity : Activity() {
     private fun openBrowseChannel(ch: Channel, landscape: Boolean) {
         // Browse spans the app-wide registry, so tune from that same unique channel order.
         channels = Catalog.channelRegistry()
+        activeChannelNumbers = channels.map { Catalog.numberOf(it.id) }
         val target = channels.indexOfFirst { it.id == ch.id }
         if (target < 0) return
         tune(target)
