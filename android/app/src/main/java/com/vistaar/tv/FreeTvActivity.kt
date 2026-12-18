@@ -258,7 +258,7 @@ open class FreeTvActivity : Activity() {
                     addView(sub, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(4) })
                 }, LinearLayout.LayoutParams(0, -2, 1f))
                 addView(if (mobile) mobileBadge() else liveBadge())
-                addView(if (mobile) mobileText("Watch", 11, Color.WHITE, true) else txt("Watch", 18, Color.WHITE, 600).apply {
+                addView(if (mobile) mobileText("Watch", 11, Color.WHITE, true).apply { gravity = Gravity.CENTER; background = rr(N.ACCENT, mobileDp(7)); setPadding(mobileDp(7), mobileDp(5), mobileDp(7), mobileDp(5)) } else txt("Watch", 18, Color.WHITE, 600).apply {
                     background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(N.ACCENT, N.CYAN)).apply { cornerRadius = px(12).toFloat() }
                 }.apply { setPadding(px(14), px(8), px(14), px(8)) }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = size(8, 5) })
             }
