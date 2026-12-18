@@ -74,7 +74,7 @@ class HomeActivity : Activity() {
         heroDesc = txt("", 24, N.TEXT2).apply { maxLines = 3; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(0f, 1.3f) }
         heroStart = txt("", 18, N.MUTED, mono = true); heroEnd = txt("", 18, N.MUTED, mono = true)
         heroBar = Bar(this, px(3))
-        watchBtn = LinearLayout(this).apply {
+        watchBtn = LinearLayout(this).apply { visibility = View.GONE;
             gravity = Gravity.CENTER; focusSkin(px(14), N.FILL, 1.06f); setPadding(px(36), 0, px(36), 0)
             addView(icon(R.drawable.ic_play, 24, N.TEXT, "p"), LinearLayout.LayoutParams(px(24), px(24)))
             addView(txt("Watch Live", 24, N.TEXT, 600, tag = "p"), LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(14) })
@@ -113,8 +113,7 @@ class HomeActivity : Activity() {
             }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(22) })
             addView(LinearLayout(context).apply {
                 gravity = Gravity.CENTER_VERTICAL; noClip()
-                addView(watchBtn, LinearLayout.LayoutParams(-2, px(68)))
-                if (Store.loggedIn) addView(guideBtn, LinearLayout.LayoutParams(-2, px(68)).apply { marginStart = px(32) })
+                    if (Store.loggedIn) addView(guideBtn, LinearLayout.LayoutParams(-2, px(68)).apply { marginStart = px(32) })
                 addView(favBtn, LinearLayout.LayoutParams(px(68), px(68)).apply { marginStart = px(20) })
             }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(32) })
         }
@@ -259,10 +258,10 @@ class HomeActivity : Activity() {
 
     override fun onPause() { super.onPause(); Catalog.onChange = null }
 
-    override fun onNewIntent(i: Intent?) { super.onNewIntent(i); scroll.scrollTo(0, 0); watchBtn.requestFocus() }
+    override fun onNewIntent(i: Intent?) { super.onNewIntent(i); scroll.scrollTo(0, 0); heroLogo.requestFocus() }
 
     @Deprecated("Deprecated in Java")
-    override fun onBackPressed() { if (scroll.scrollY > 0) { scroll.smoothScrollTo(0, 0); watchBtn.requestFocus() } else confirmExit() }
+    override fun onBackPressed() { if (scroll.scrollY > 0) { scroll.smoothScrollTo(0, 0); heroLogo.requestFocus() } else confirmExit() }
 
     private fun goLogin() { startActivity(Intent(this, SplashActivity::class.java)); finish() }
 
