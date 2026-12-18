@@ -36,12 +36,13 @@ import java.util.Locale
  * All sizes are written in the design's 1920x1080 pixels and scaled to the real screen by [px].
  */
 object N {
-    // YouTube-style dark palette shared by every native screen.
-    val BG = 0xFF0F0F0F.toInt(); val SURFACE = 0xFF181818.toInt(); val SURFACE2 = 0xFF212121.toInt()
-    val TEXT = 0xFFFFFFFF.toInt(); val TEXT2 = 0xFFAAAAAA.toInt(); val MUTED = 0xFF909090.toInt(); val DIM = 0xFF717171.toInt()
-    val INK = 0xFF000000.toInt(); val INK2 = 0xFF444444.toInt()
-    val ACCENT = 0xFFFF0033.toInt(); val ACCENT_DK = 0xFFCC002A.toInt(); val LIVE = 0xFFFF0033.toInt()
-    val GLASS = 0xE6181818.toInt(); val HAIR = 0x26FFFFFF; val SEL = 0x33FF0033; val FILL = 0x24FF0033
+    // JioHotstar-inspired navy palette shared by every native screen.
+    val BG = 0xFF090C14.toInt(); val SURFACE = 0xFF151C2C.toInt(); val SURFACE2 = 0xFF0F172A.toInt()
+    val TEXT = 0xFFFFFFFF.toInt(); val TEXT2 = 0xFFCBD5E1.toInt(); val MUTED = 0xFF94A3B8.toInt(); val DIM = 0xFF64748B.toInt()
+    val INK = 0xFF090C14.toInt(); val INK2 = 0xFF334155.toInt()
+    val ACCENT = 0xFF0066FF.toInt(); val ACCENT_DK = 0xFF0052CC.toInt(); val CYAN = 0xFF00C2FF.toInt()
+    val LIVE = 0xFFFF2E4D.toInt()
+    val GLASS = 0xE6151C2C.toInt(); val HAIR = 0x334A6A91; val SEL = 0x440066FF; val FILL = 0x330066FF
 }
 
 internal fun Context.px(v: Int): Int = (v * resources.displayMetrics.widthPixels / 1920f).toInt()
@@ -99,14 +100,14 @@ private fun recolor(v: View, f: Boolean) {
     when (v) {
         is Bar -> v.focused = f
         is TextView -> when (v.tag) {
-            "p" -> v.setTextColor(if (f) N.INK else N.TEXT)
-            "s" -> v.setTextColor(if (f) N.INK2 else N.MUTED)
-            "a" -> v.setTextColor(if (f) N.ACCENT_DK else N.ACCENT)
+            "p" -> v.setTextColor(N.TEXT)
+            "s" -> v.setTextColor(if (f) N.TEXT2 else N.MUTED)
+            "a" -> v.setTextColor(if (f) N.CYAN else N.ACCENT)
         }
         is ImageView -> when (v.tag) {
-            "p" -> v.setColorFilter(if (f) N.INK else N.TEXT)
-            "m" -> v.setColorFilter(if (f) N.INK2 else N.MUTED)
-            "a" -> v.setColorFilter(if (f) N.ACCENT_DK else N.ACCENT)
+            "p" -> v.setColorFilter(N.TEXT)
+            "m" -> v.setColorFilter(if (f) N.TEXT2 else N.MUTED)
+            "a" -> v.setColorFilter(if (f) N.CYAN else N.ACCENT)
         }
     }
     if (v is ViewGroup) for (i in 0 until v.childCount) recolor(v.getChildAt(i), f)
@@ -114,7 +115,7 @@ private fun recolor(v: View, f: Boolean) {
 
 /** Marks the item being moved (blue fill, white ring, dark text); with [on] false it goes back to its normal focused look. */
 internal fun View.lifted(radius: Int, on: Boolean) {
-    if (on) { background = rr(N.ACCENT, radius, N.TEXT, context.px(3)); recolor(this, true) }
+    if (on) { background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(N.ACCENT, N.CYAN)).apply { cornerRadius = radius.toFloat(); setStroke(context.px(3), N.TEXT) }; recolor(this, true) }
     else onFocusChangeListener?.onFocusChange(this, isFocused)
 }
 
@@ -122,7 +123,7 @@ internal fun View.lifted(radius: Int, on: Boolean) {
 internal fun View.ringOnFocus(ctx: Context, radius: Int, scale: Float = 1.06f) {
     isFocusable = true; isClickable = true
     setOnFocusChangeListener { v, f ->
-        v.background = if (f) rr(N.BG, radius + ctx.px(8), N.TEXT, ctx.px(4)) else null
+        v.background = if (f) rr(N.SURFACE2, radius + ctx.px(8), N.CYAN, ctx.px(3)) else null
         v.animate().scaleX(if (f) scale else 1f).scaleY(if (f) scale else 1f).translationZ(if (f) 24f else 0f).setStartDelay(0).setDuration(120).start()
     }
 }
@@ -149,9 +150,9 @@ internal fun RecyclerView.stepFocus(from: Int, code: Int, e: KeyEvent, count: In
 }
 
 internal fun LinearLayout.paintCat(radius: Int, on: Boolean, focused: Boolean) {
-    background = rr(if (focused) N.TEXT else if (on) N.SEL else Color.TRANSPARENT, radius)
-    (getChildAt(0) as TextView).setTextColor(if (focused) N.INK else if (on) N.TEXT else N.MUTED)
-    (getChildAt(1) as TextView).setTextColor(if (focused) N.INK2 else N.DIM)
+    background = if (focused) GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(N.ACCENT, N.CYAN)).apply { cornerRadius = radius.toFloat() } else rr(if (on) N.SEL else Color.TRANSPARENT, radius)
+    (getChildAt(0) as TextView).setTextColor(if (focused || on) N.TEXT else N.MUTED)
+    (getChildAt(1) as TextView).setTextColor(if (focused) N.TEXT2 else N.DIM)
     animate().scaleX(if (focused) 1.02f else 1f).scaleY(if (focused) 1.02f else 1f).translationZ(if (focused) 24f else 0f).setStartDelay(0).setDuration(120).start()
 }
 
@@ -165,7 +166,7 @@ class Bar(c: Context, private val radius: Int) : View(c) {
     override fun onDraw(canvas: Canvas) {
         val r = RectF(0f, 0f, width.toFloat(), height.toFloat())
         p.color = if (focused) 0x24070809 else 0x38FFFFFF; canvas.drawRoundRect(r, radius.toFloat(), radius.toFloat(), p)
-        p.color = if (focused) N.ACCENT_DK else N.ACCENT
+        p.color = if (focused) N.CYAN else N.ACCENT
         canvas.drawRoundRect(RectF(0f, 0f, width * progress, height.toFloat()), radius.toFloat(), radius.toFloat(), p)
     }
 }
