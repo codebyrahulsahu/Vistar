@@ -84,6 +84,20 @@ open class FreeTvActivity : Activity() {
             addView(if (mobile) mobileBadge() else liveBadge(), FrameLayout.LayoutParams(-2, -2).apply { setMargins(px(20), px(20), 0, 0) })
             addView(pLogo, FrameLayout.LayoutParams(size(64, 36), size(64, 36), Gravity.BOTTOM).apply { setMargins(px(20), 0, 0, px(20)) })
             addView(pCat, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, px(20), px(24)) })
+            addView(android.widget.ImageView(context).apply {
+                setImageResource(if (SharedPlayback.previewMuted) R.drawable.ic_preview_muted else R.drawable.ic_audio)
+                setColorFilter(Color.WHITE)
+                val edge = size(44, 28)
+                setPadding(size(9, 6), size(9, 6), size(9, 6), size(9, 6))
+                background = rr(0xAA16191F.toInt(), edge / 2)
+                contentDescription = if (SharedPlayback.previewMuted) "Unmute preview" else "Mute preview"
+                setOnClickListener {
+                    pp.setMuted(!SharedPlayback.previewMuted)
+                    val muted = SharedPlayback.previewMuted
+                    setImageResource(if (muted) R.drawable.ic_preview_muted else R.drawable.ic_audio)
+                    contentDescription = if (muted) "Unmute preview" else "Mute preview"
+                }
+            }, FrameLayout.LayoutParams(size(44, 28), size(44, 28), Gravity.TOP or Gravity.END).apply { setMargins(0, size(20, 4), size(20, 4), 0) })
         }
         val aside = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
