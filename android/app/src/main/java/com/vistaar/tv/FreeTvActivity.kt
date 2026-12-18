@@ -258,8 +258,11 @@ open class FreeTvActivity : Activity() {
                     addView(sub, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(4) })
                 }, LinearLayout.LayoutParams(0, -2, 1f))
                 addView(if (mobile) mobileBadge() else liveBadge())
+                addView(if (mobile) mobileText("Watch", 11, Color.WHITE, true) else txt("Watch", 18, Color.WHITE, 600).apply {
+                    background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(N.ACCENT, N.CYAN)).apply { cornerRadius = px(12).toFloat() }
+                }.apply { setPadding(px(14), px(8), px(14), px(8)) }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = size(8, 5) })
             }
-            val refs = arrayOf<Any?>(num, logo, name, sub, star, null) // [5] = channel currently bound
+            val refs = arrayOf<Any?>(num, logo, name, sub, star, null, row.getChildAt(row.childCount - 1)) // [5] = channel; [6] = Watch
             row.tag = refs
             val skin = row.onFocusChangeListener
             row.setOnFocusChangeListener { x, f -> skin.onFocusChange(x, f); if (f) (refs[5] as? Channel)?.let { preview(it) } }
@@ -273,7 +276,8 @@ open class FreeTvActivity : Activity() {
             (v[0] as TextView).text = Catalog.numberOf(ch.id).toString(); (v[1] as LogoBox).bind(ch)
             (v[2] as TextView).text = Catalog.label(ch); (v[3] as TextView).text = langName(ch.lang) + if (ch.hd) " · HD" else ""
             (v[4] as View).visibility = if (Catalog.isFav(ch.id)) View.VISIBLE else View.GONE
-            row.setOnClickListener { play(ch) }
+            row.installChannelRowGestures(onPreview = { preview(ch) }, onWatch = { play(ch) })
+            (v[6] as View).setOnClickListener { play(ch) }
             row.setOnLongClickListener { Catalog.toggleFav(ch.id); notifyItemChanged(p); true }
             row.setOnKeyListener { _, code, e -> chKey(code, e, h.bindingAdapterPosition) }
         }
