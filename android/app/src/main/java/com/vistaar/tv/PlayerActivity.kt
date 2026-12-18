@@ -292,7 +292,6 @@ class PlayerActivity : Activity() {
     private var browseMatches: List<Channel> = emptyList()
     private var browseSnapshots: BrowseSnapshots? = null
     private var thumbnailReadyGeneration = -1
-    private lateinit var audioShortcut: ImageView
     private var qualityPopup: android.widget.PopupWindow? = null
     private val phone get() = resources.configuration.smallestScreenWidthDp < 600
     private val canFloat get() = Build.VERSION.SDK_INT >= 26 && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
@@ -613,7 +612,6 @@ class PlayerActivity : Activity() {
                 setOnClickListener { showQualityPopup(it) }
             }, LinearLayout.LayoutParams(dp(42), dp(42)))
         }
-        audioShortcut = headerIcon(R.drawable.ic_audio, "Mute") { toggleMute() }
         numberPadToggle = headerIcon(R.drawable.ic_player_keypad, "Toggle channel keypad") {
             setNumberPadVisible(numberPad?.visibility != View.VISIBLE)
             resetMobileAutoHide()
@@ -667,7 +665,6 @@ class PlayerActivity : Activity() {
             if (!portrait) addAction(lock, 60)
             addAction(goLive, 60)
             recordCard?.let { addAction(it, 60) }
-            touchControls.addView(audioShortcut, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(4) })
             touchControls.addView(numberPadToggle, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(4) })
             touchControls.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
             addAction(fullscreen, if (portrait) 44 else 72, iconOnly = portrait, gap = if (portrait) 0 else 4)
@@ -677,15 +674,6 @@ class PlayerActivity : Activity() {
     }
 
     private var arrangeControls: () -> Unit = {}
-    private var unmutedVolume = 1f
-
-    private fun toggleMute() {
-        if (player.volume > 0f) { unmutedVolume = player.volume; player.volume = 0f }
-        else player.volume = unmutedVolume
-        audioShortcut.contentDescription = if (player.volume == 0f) "Unmute" else "Mute"
-        audioShortcut.alpha = if (player.volume == 0f) .55f else 1f
-        audioShortcut.setImageResource(if (player.volume == 0f) R.drawable.ic_preview_muted else R.drawable.ic_audio)
-    }
 
     @Suppress("DEPRECATION")
     private fun buildPhonePlayer(): View {
