@@ -113,8 +113,11 @@ object Catalog {
     }
     fun clearRecents() { Store.prefs.edit().remove("recent").apply() }
 
-    /** Number shown for a channel: its position among the channels the plan includes. */
-    fun numberOf(id: Long) = (if (id < 0) Free.shown else playableChannels()).indexOfFirst { it.id == id } + 1
+    /** One shared, deterministic channel registry: Jio channels first, then free playlist channels. */
+    fun channelRegistry(): List<Channel> = (playableChannels() + Free.shown).distinctBy { it.id }
+
+    /** Unique positive number across every channel in the active registry (never restarts at 1 per tab). */
+    fun numberOf(id: Long): Int = channelRegistry().indexOfFirst { it.id == id }.let { if (it < 0) 0 else it + 1 }
 
     fun clearFavs() {
         favs.clear(); Store.prefs.edit().remove("favs").remove("favNames").remove("favOrder").apply()
