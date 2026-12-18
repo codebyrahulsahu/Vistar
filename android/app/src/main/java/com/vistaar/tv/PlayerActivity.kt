@@ -594,7 +594,7 @@ class PlayerActivity : Activity() {
 
     private fun touchButton(label: String, iconId: Int, action: () -> Unit) = LinearLayout(this).apply {
         gravity = Gravity.CENTER; orientation = LinearLayout.VERTICAL; contentDescription = label
-        focusSkin(dp(16), N.SURFACE2, 1f)
+        focusSkin(dp(16), N.SURFACE2, 1f); background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
         val image = ImageView(context).apply { setImageResource(iconId); setColorFilter(Color.WHITE) }
         addView(image, LinearLayout.LayoutParams(dp(24), dp(24)))
         addView(touchLabel(label, 11f), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
@@ -628,7 +628,7 @@ class PlayerActivity : Activity() {
                 })
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8); marginEnd = dp(6) })
             addView(touchLabel("⋮", 24f).apply {
-                contentDescription = "Quality"; background = glass(16); isFocusable = true
+                contentDescription = "Quality"; background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT); isFocusable = true
                 setOnClickListener { showQualityPopup(it) }
             }, LinearLayout.LayoutParams(dp(42), dp(42)))
         }
@@ -788,7 +788,7 @@ class PlayerActivity : Activity() {
                 addView(detailDescription, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
                 addView(LinearLayout(context).apply {
                     gravity = Gravity.CENTER_VERTICAL; isClickable = true; isFocusable = true
-                    addView(mobileText("Browse Channels", 19, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(mobileText("Channel Logos", 19, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
                     browseArrow = mobileText("⌃", 23, Color.WHITE).apply {
                         gravity = Gravity.CENTER; background = rr(0xCC292C33.toInt(), dp(22))
                         rotation = if (browseExpanded) 0f else 180f
@@ -1275,7 +1275,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun control(res: Int, label: String?, desc: String, click: () -> Unit): LinearLayout = LinearLayout(this).apply {
-        gravity = Gravity.CENTER; contentDescription = desc; focusSkin(px(14), N.FILL, 1.06f); setPadding(px(if (label == null) 0 else 24), 0, px(if (label == null) 0 else 24), 0)
+        gravity = Gravity.CENTER; contentDescription = desc; focusSkin(px(14), N.FILL, 1.06f); background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT); setPadding(px(if (label == null) 0 else 24), 0, px(if (label == null) 0 else 24), 0)
         addView(icon(res, 24, N.TEXT, "p"), LinearLayout.LayoutParams(px(24), px(24)))
         if (label != null) addView(txt(label, 22, N.TEXT, 500, tag = "p"), LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(12) })
         setOnClickListener { click() }
@@ -1306,14 +1306,12 @@ class PlayerActivity : Activity() {
             }
         }
         val close = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL; background = rr(0x9907080A.toInt(), px(26)); setPadding(px(16), 0, px(22), 0)
+            gravity = Gravity.CENTER_VERTICAL; background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT); setPadding(px(16), 0, px(22), 0)
             addView(icon(R.drawable.ic_left, 20, N.TEXT2), LinearLayout.LayoutParams(px(20), px(20)))
             addView(txt("Back to channels", 20, N.TEXT2), LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(8) })
         }
         hud = FrameLayout(this).apply {
             noClip(); visibility = View.GONE
-            addView(View(context).apply { background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x00000000, 0x9E000000.toInt(), 0xE6000000.toInt())) },
-                FrameLayout.LayoutParams(-1, px(620), Gravity.BOTTOM))
             addView(close, FrameLayout.LayoutParams(-2, px(52)).apply { setMargins(px(96), px(54), 0, 0) })
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL; noClip()
