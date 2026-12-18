@@ -416,7 +416,11 @@ class PlayerActivity : Activity() {
                 override fun onRenderedFirstFrame() {
                     if (resolvedGeneration == gen && replay == null) { thumbnailReadyGeneration = gen; syncBrowseSnapshots() }
                 }
+                override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                    updateGoLiveVisibility()
+                }
                 override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+                    updateGoLiveVisibility()
                     if (pendingResume == C.TIME_UNSET || resolvedGeneration != gen || timeline.isEmpty || !this@PlayerActivity.player.isCurrentMediaItemLive) return
                     val w = timeline.getWindow(this@PlayerActivity.player.currentMediaItemIndex, androidx.media3.common.Timeline.Window())
                     liveResumeOffset(pendingResume, w.windowStartTimeMs, w.durationMs)?.let { this@PlayerActivity.player.seekTo(it) }
