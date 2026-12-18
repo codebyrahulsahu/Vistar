@@ -48,7 +48,6 @@ class HomeActivity : Activity() {
     private lateinit var heroStart: TextView
     private lateinit var heroEnd: TextView
     private lateinit var heroBar: Bar
-    private lateinit var watchBtn: View
     private lateinit var favIcon: ImageView
     private lateinit var recent: Section
     private lateinit var favs: Section
@@ -74,12 +73,6 @@ class HomeActivity : Activity() {
         heroDesc = txt("", 24, N.TEXT2).apply { maxLines = 3; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(0f, 1.3f) }
         heroStart = txt("", 18, N.MUTED, mono = true); heroEnd = txt("", 18, N.MUTED, mono = true)
         heroBar = Bar(this, px(3))
-        watchBtn = LinearLayout(this).apply { visibility = View.GONE;
-            gravity = Gravity.CENTER; focusSkin(px(14), N.FILL, 1.06f); setPadding(px(36), 0, px(36), 0)
-            addView(icon(R.drawable.ic_play, 24, N.TEXT, "p"), LinearLayout.LayoutParams(px(24), px(24)))
-            addView(txt("Watch Live", 24, N.TEXT, 600, tag = "p"), LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(14) })
-            setOnClickListener { heroCh?.let { play(it) } }
-        }
         val guideBtn = LinearLayout(this).apply {
             gravity = Gravity.CENTER; focusSkin(px(14), N.FILL, 1.06f); setPadding(px(32), 0, px(32), 0)
             addView(icon(R.drawable.ic_guide, 24, N.TEXT, "p"), LinearLayout.LayoutParams(px(24), px(24)))
