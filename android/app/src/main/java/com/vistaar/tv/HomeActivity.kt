@@ -188,8 +188,10 @@ class HomeActivity : Activity() {
         }
         if (mobileBar != null) {
             setContentView(LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK)
-                addView(mobileBar); addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+                orientation = LinearLayout.VERTICAL; setBackgroundColor(N.BG)
+                addView(mobileTopBar { Catalog.start(true); refresh() })
+                addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+                addView(mobileBar)
             })
             return
         }
