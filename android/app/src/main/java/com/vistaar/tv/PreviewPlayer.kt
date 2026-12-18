@@ -22,7 +22,7 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
     private val ui = Handler(Looper.getMainLooper())
     private val pool = Executors.newSingleThreadExecutor()
     private var player: ExoPlayer? = SharedPlayback.get(a)
-    fun setMuted(value: Boolean) { SharedPlayback.setMutedByUser(value, player) }
+    fun setMuted(value: Boolean) { SharedPlayback.setPreviewMuted(value, player) }
     @Volatile private var gen = 0
     private var wait: Runnable? = null
     private var current: Channel? = null
@@ -45,7 +45,7 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
     private fun begin(ch: Channel, r: Streams.Resolved, g: Int) {
         val p = player ?: SharedPlayback.get(a).also { player = it }
         p.setVideoTextureView(tv)
-        SharedPlayback.applyUserAudioState(p)
+        SharedPlayback.applyPreviewAudioState(p)
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setMaxVideoSize(maxWidth, maxHeight).build()
         if (previewListener == null) {
             previewListener = object : Player.Listener {
