@@ -1,7 +1,5 @@
 package com.vistaar.tv
 
-import androidx.media3.exoplayer.DefaultLoadControl
-import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 
@@ -19,21 +17,7 @@ class VistaarPlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
 
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(
-                15_000,
-                50_000,
-                1_000,
-                2_000
-            )
-            .build()
-
-        val player = ExoPlayer.Builder(this)
-            .setLoadControl(loadControl)
-            .build()
-            .apply {
-                setHandleAudioBecomingNoisy(true)
-            }
+        val player = PlaybackEngine.getOrCreate(this)
 
         mediaSession = MediaSession.Builder(this, player).build()
     }
@@ -51,10 +35,10 @@ class VistaarPlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         mediaSession?.run {
-            player.release()
             release()
         }
         mediaSession = null
+        PlaybackEngine.release()
         super.onDestroy()
     }
 }
