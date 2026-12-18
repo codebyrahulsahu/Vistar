@@ -49,7 +49,6 @@ class LiveTvActivity : Activity() {
     private var previewCh: Channel? = null
     private val previewPlayer = lazy { PreviewPlayer(this) }
     private val pp by previewPlayer
-    private var previewMuted = true
     private var byGenre = true
     private lateinit var tabGenre: LinearLayout
     private lateinit var tabLang: LinearLayout
@@ -103,16 +102,6 @@ class LiveTvActivity : Activity() {
             addView(liveBadge(), FrameLayout.LayoutParams(-2, -2).apply { setMargins(px(20), px(20), 0, 0) })
             addView(pLogo, FrameLayout.LayoutParams(px(64), px(64), Gravity.BOTTOM).apply { setMargins(px(20), 0, 0, px(20)) })
             addView(pLang, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, px(20), px(24)) })
-            addView(android.widget.ImageView(context).apply {
-                setImageResource(R.drawable.ic_preview_muted); setColorFilter(Color.WHITE)
-                setPadding(px(9), px(9), px(9), px(9)); background = rr(0xAA16191F.toInt(), px(22))
-                contentDescription = "Unmute preview"
-                setOnClickListener {
-                    previewMuted = !previewMuted; pp.setMuted(previewMuted)
-                    setImageResource(if (previewMuted) R.drawable.ic_preview_muted else R.drawable.ic_audio)
-                    contentDescription = if (previewMuted) "Unmute preview" else "Mute preview"
-                }
-            }, FrameLayout.LayoutParams(px(44), px(44), Gravity.TOP or Gravity.END).apply { setMargins(0, px(20), px(20), 0) })
         }
         val aside = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

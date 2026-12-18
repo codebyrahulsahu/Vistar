@@ -21,41 +21,45 @@
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity
             android:name=".SplashActivity"
+            android:screenOrientation="portrait"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <activity android:name=".DisclaimerActivity" android:exported="false" />
+        <activity android:name=".DisclaimerActivity" android:screenOrientation="portrait" android:exported="false" />
         <activity
             android:name=".LoginActivity"
+            android:screenOrientation="portrait"
             android:exported="false"
             android:windowSoftInputMode="adjustPan">
         </activity>
-        <activity android:name=".MobileShellActivity" android:exported="false" />
+        <activity android:name=".MobileShellActivity" android:screenOrientation="portrait" android:exported="false" />
         <activity
             android:name=".HomeActivity"
+            android:screenOrientation="portrait"
             android:exported="false"
             android:windowSoftInputMode="stateHidden|adjustPan" />
-        <activity android:name=".LiveTvActivity" android:exported="false" />
-        <activity android:name=".ScheduleActivity" android:exported="false" />
-        <activity android:name=".FreeTvActivity" android:exported="false" />
-        <activity android:name=".HdTvActivity" android:exported="false" />
-        <activity android:name=".LanguageActivity" android:exported="false" />
-        <activity android:name=".PlaylistActivity" android:exported="false" />
-        <activity android:name=".GuideActivity" android:exported="false" />
-        <activity android:name=".FavoritesActivity" android:exported="false" />
-        <activity android:name=".SearchActivity" android:exported="false" android:windowSoftInputMode="adjustResize|stateAlwaysVisible" />
-        <activity android:name=".SettingsActivity" android:exported="false" />
-        <activity android:name=".RemoteActivity" android:exported="false" />
-        <activity android:name=".RenameActivity" android:exported="false" />
+        <activity android:name=".LiveTvActivity" android:screenOrientation="portrait" android:exported="false" />
+        <activity android:name=".ScheduleActivity" android:screenOrientation="portrait" android:exported="false" />
+        <activity android:name=".FreeTvActivity" android:screenOrientation="portrait" android:exported="false" />
+        <activity android:name=".HdTvActivity" android:screenOrientation="portrait" android:exported="false" />
+        <activity android:name=".LanguageActivity" android:screenOrientation="portrait" android:exported="false" />
+        <activity android:name=".PlaylistActivity" android:screenOrientation="portrait" android:exported="false" />
+        <activity android:name=".GuideActivity" android:screenOrientation="portrait" android:exported="false" />
+        <activity android:name=".FavoritesActivity" android:screenOrientation="portrait" android:exported="false" />
+        <activity android:name=".SearchActivity" android:screenOrientation="portrait" android:exported="false" android:windowSoftInputMode="adjustResize|stateAlwaysVisible" />
+        <activity android:name=".SettingsActivity" android:screenOrientation="portrait" android:exported="false" />
+        <activity android:name=".RemoteActivity" android:screenOrientation="portrait" android:exported="false" />
+        <activity android:name=".RenameActivity" android:screenOrientation="portrait" android:exported="false" />
         <activity
             android:name=".PlayerActivity"
             android:supportsPictureInPicture="true"
+            android:screenOrientation="portrait"
             android:exported="false"
             android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize" />
-        <activity android:name=".YouTubeActivity" android:exported="false" android:configChanges="orientation|screenSize|screenLayout" />
+        <activity android:name=".YouTubeActivity" android:screenOrientation="portrait" android:exported="false" android:configChanges="orientation|screenSize|screenLayout" />
         <receiver android:name=".ShowReminderReceiver" android:exported="false">
             <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
         </receiver>
