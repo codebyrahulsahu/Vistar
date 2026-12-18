@@ -14,6 +14,7 @@ import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.OrientationEventListener
 import android.view.View
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -63,12 +64,15 @@ class MobileShellActivity : Activity() {
     private var selectedChannel: Channel? = null
     private var guideChannelText: TextView? = null
     private var guideShowText: TextView? = null
+    private var guideLiveBadge: TextView? = null
     private var guidePlayButton: TextView? = null
     private var guideMuteButton: TextView? = null
     private var isMuted = true
     private val schedules = mutableMapOf<Long, List<Program>>()
     private var syncRequested = false
     private var landscape = false
+    private var awaitingPhysicalLandscape: Boolean? = null
+    private var orientationListener: OrientationEventListener? = null
     private lateinit var root: LinearLayout
     private lateinit var header: View
     private var pendingPlayId: Long? = null
@@ -102,6 +106,17 @@ class MobileShellActivity : Activity() {
         content = FrameLayout(this); nav = row(); header = topBar()
         root = column().apply { setBackgroundColor(bg); addView(header, lp(h = 64)); addView(content, LinearLayout.LayoutParams(-1, 0, 1f)); addView(nav, lp(h = 68)) }
         setContentView(root); landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        orientationListener = object : OrientationEventListener(this) {
+            override fun onOrientationChanged(orientation: Int) {
+                val target = awaitingPhysicalLandscape ?: return
+                if (orientation == ORIENTATION_UNKNOWN) return
+                val physicalLandscape = orientation in 60..120 || orientation in 240..300
+                val physicalPortrait = orientation in 0..30 || orientation in 150..210 || orientation in 330..359
+                if ((target && physicalLandscape) || (!target && physicalPortrait)) {
+                    awaitingPhysicalLandscape = null; requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                }
+            }
+        }.also { if (it.canDetectOrientation()) it.enable() }
         render()
     }
     override fun onResume() {
@@ -111,7 +126,7 @@ class MobileShellActivity : Activity() {
     }
     override fun onPause() { active = false; Catalog.onChange = null; controller?.pause(); super.onPause() }
     override fun onDestroy() {
-        guideJob?.cancel(); guideObserveJob?.cancel(); scope.cancel(); signIn?.close()
+        guideJob?.cancel(); guideObserveJob?.cancel(); scope.cancel(); orientationListener?.disable(); signIn?.close()
         guidePlayer?.player = null
         controllerFuture?.let { MediaController.releaseFuture(it) }; controller = null
         super.onDestroy()
@@ -241,7 +256,7 @@ class MobileShellActivity : Activity() {
     }
     private fun guideChannels(): List<Channel> {
         val available = Catalog.playableChannels()
-        return if (available.isNotEmpty()) available else Catalog.loadSaved().filter { Catalog.visible(it) }
+        return if (available.isNotEmpty()) available else Catalog.loadSaved().filter { Catalog.visible(it) }.ifEmpty { Catalog.freeChannels() }
     }
     private fun guideNumber(ch: Channel): Int {
         val number = Catalog.numberOf(ch.id)
@@ -275,13 +290,14 @@ class MobileShellActivity : Activity() {
     private fun selectGuideChannel(ch: Channel) {
         selectedChannel = ch; pendingPlayId = ch.id; ensureController()
         if (controller != null) { sendChannel(ch.id); pendingPlayId = null }
-        guideChannelText?.text = Catalog.label(ch); guideShowText?.text = "Live TV"
+        guideChannelText?.text = Catalog.label(ch); guideShowText?.text = "Live TV"; guideLiveBadge?.visibility = View.VISIBLE
         Epg.load(ch.id) { shows -> if (selectedChannel?.id == ch.id) guideShowText?.text = Epg.now(shows)?.title ?: "Live TV" }
         guideResultsView?.let { guideResults(it) }; updateGuideControls()
     }
     private fun stopGuide() {
         pendingPlayId = null; controller?.sendCustomCommand(SessionCommand(GuidePlaybackService.STOP, Bundle.EMPTY), Bundle.EMPTY)
-        selectedChannel = null; guideJob?.cancel(); guideObserveJob?.cancel(); observedDay = -1; guideGeneration++
+        selectedChannel = null; guideResultsView = null; guideJob?.cancel(); guideObserveJob?.cancel(); observedDay = -1; guideGeneration++
+        awaitingPhysicalLandscape = null; requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         (guidePlayer?.parent as? ViewGroup)?.removeView(guidePlayer); guidePlayer?.player = null
     }
     private fun updateGuideControls() {
@@ -296,7 +312,8 @@ class MobileShellActivity : Activity() {
         playerView.player = controller
         val frame = FrameLayout(this).apply { background = box(0xff090f19.toInt(), 14); clipToOutline = true }
         frame.addView(playerView, FrameLayout.LayoutParams(-1, -1))
-        frame.addView(label("●  LIVE", 10, white, true).apply { pad(this, 8, 5, 8, 5); background = rr(red, d(5)) }, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(d(10), d(10), 0, 0) })
+        guideLiveBadge = label("●  LIVE", 10, white, true).apply { pad(this, 8, 5, 8, 5); background = rr(red, d(5)); visibility = if (selectedChannel == null) View.GONE else View.VISIBLE }
+        frame.addView(guideLiveBadge, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(d(10), d(10), 0, 0) })
         val overlay = column().apply {
             pad(this, 12, 9, 12, 9); setBackgroundColor(0xb3080c12.toInt())
             guideChannelText = label(selectedChannel?.let { Catalog.label(it) } ?: "Select a channel to watch", 13, white, true).also { addView(it) }
@@ -315,7 +332,10 @@ class MobileShellActivity : Activity() {
                 addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
                 addView(label(if (fullscreen) "Portrait  ↙" else "Landscape  ↗", 12, white, true).apply {
                     gravity = Gravity.CENTER; pad(this, 10, 0, 10, 0); background = box(); contentDescription = if (fullscreen) "Return to portrait" else "Rotate to landscape"
-                    setOnClickListener { requestedOrientation = if (fullscreen) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
+                    setOnClickListener {
+                        awaitingPhysicalLandscape = !fullscreen
+                        requestedOrientation = if (fullscreen) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    }
                 }, lp(h = 36).apply { width = -2 })
             }, lp(top = 6))
         }
@@ -398,7 +418,7 @@ class MobileShellActivity : Activity() {
     private fun guideResults(results: LinearLayout) {
         results.removeAllViews()
         val search = query.trim()
-        val channels = guideChannels().filter { ch -> search.isEmpty() || Catalog.label(ch).contains(search, true) || guideNumber(ch).toString().contains(search) || schedules[ch.id].orEmpty().any { it.title.contains(search, true) } }
+        val channels = guideChannels().filter { ch -> guideMatches(search, Catalog.label(ch), guideNumber(ch), schedules[ch.id].orEmpty().map { it.title }) }
         if (channels.isEmpty()) { info(results, if (Catalog.scanning) "Loading your channels…" else if (search.isNotEmpty() && guideJob?.isActive == true) "Searching schedules…" else "No matching channels or shows."); return }
         channels.take(visibleGuide).forEach { ch ->
             val card = column().apply { background = box(surface, 14, if (selectedChannel?.id == ch.id) blue else border); clipToOutline = true }
