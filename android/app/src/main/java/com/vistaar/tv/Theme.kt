@@ -475,21 +475,10 @@ class Header(private val a: Activity, private val current: Class<*>) {
             gravity = Gravity.CENTER_VERTICAL; noClip(); setPadding(a.px(6), a.px(6), a.px(6), a.px(6))
             background = rr(N.GLASS, a.px(40), N.HAIR + 0x04000000, a.px(1))
             addView(search, LinearLayout.LayoutParams(a.px(52), a.px(52)))
-            // Hold OK on a tab to move it with Left/Right; the search button stays first. The order is remembered.
-            val names = HashMap<View, String>()
-            val mover = Mover(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, 1, { childCount }, { from, to ->
-                val v = getChildAt(from); removeView(v); addView(v, to)
-                Order.save("tabs", (1 until childCount).mapNotNull { names[getChildAt(it)] }); v.requestFocus()
-            }, { }, a.px(26), { getChildAt(it) })
-            navTabs().forEach { (l, c) ->
-                val v = item(l, 0, c); names[v] = l
-                v.setOnLongClickListener { mover.begin(a, indexOfChild(v)) }
-                v.setOnKeyListener { _, code, e -> mover.key(indexOfChild(v), code, e) }
-                addView(v, LinearLayout.LayoutParams(-2, a.px(52)).apply { marginStart = a.px(4) })
-            }
+            // Main-screen navigation is presented only in the bottom navigation bar.
         }
         view.addView(nav, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-        firstFocus = nav.getChildAt(1)
+        firstFocus = nav.getChildAt(0)
 
         fun circle(res: Int, desc: String, click: () -> Unit) = FrameLayout(a).apply {
             focusSkin(a.px(26), N.GLASS, 1.08f); contentDescription = desc
