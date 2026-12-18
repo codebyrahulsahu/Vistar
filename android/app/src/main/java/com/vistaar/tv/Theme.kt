@@ -362,6 +362,7 @@ class StripAdapter(
         if (mobileHome) mobileTile() else if (tiles) {
             val tile = LogoTile(ctx)
             val wrapper = FrameLayout(ctx).apply {
+                layoutParams = RecyclerView.LayoutParams(tile.view.layoutParams)
                 addView(tile.view, FrameLayout.LayoutParams(-1, -1))
                 addView(ctx.txt("Watch", 16, Color.WHITE, 600).apply {
                     tag = "channel-watch"; gravity = Gravity.CENTER; background = rr(N.ACCENT, ctx.px(10))
@@ -372,6 +373,7 @@ class StripAdapter(
         } else {
             val card = LiveCard(ctx, ctx.px(400), ctx.px(225))
             val wrapper = FrameLayout(ctx).apply {
+                layoutParams = RecyclerView.LayoutParams(card.view.layoutParams)
                 addView(card.view, FrameLayout.LayoutParams(-1, -1))
                 addView(ctx.txt("Watch", 16, Color.WHITE, 600).apply {
                     tag = "channel-watch"; gravity = Gravity.CENTER; background = rr(N.ACCENT, ctx.px(10))
