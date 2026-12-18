@@ -105,12 +105,18 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
 
     private fun previewPanel() = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL; setPadding(dp(4), dp(4), dp(4), dp(8)); background = rr(N.SURFACE2, dp(10))
+        val watchOverlay = text("▶  Watch", 13, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER; setPadding(dp(22), dp(12), dp(22), dp(12))
+            background = rr(0xAA090C14.toInt(), dp(18), 0x55FFFFFF, dp(1)); elevation = dp(4).toFloat()
+            setOnClickListener { selected()?.let(::play) }
+        }
         val art = object : FrameLayout(context) {
             override fun onMeasure(w: Int, h: Int) { val width = View.MeasureSpec.getSize(w); super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(width * 9 / 16, View.MeasureSpec.EXACTLY)) }
         }.apply {
             background = rr(N.SURFACE, dp(8)); clipRound(dp(8))
             addView(previewLogo, FrameLayout.LayoutParams(dp(48), dp(40), Gravity.CENTER))
             addView(livePreview.view, FrameLayout.LayoutParams(-1, -1))
+            addView(watchOverlay, FrameLayout.LayoutParams(dp(142), dp(48), Gravity.CENTER))
             addView(ImageView(context).apply {
                 setImageResource(R.drawable.ic_audio); setColorFilter(Color.WHITE)
                 setPadding(dp(6), dp(6), dp(6), dp(6)); background = rr(0xAA16191F.toInt(), dp(14))
@@ -137,8 +143,7 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
             fun button(label: String, action: () -> Unit) = text(label, 10, Color.WHITE, true).apply {
                 gravity = Gravity.CENTER; background = rr(N.SURFACE, dp(8)); setOnClickListener { action() }
             }
-            addView(button("Watch") { selected()?.let(::play) }, LinearLayout.LayoutParams(0, dp(40), 1f))
-            addView(button("Schedule") { selected()?.let(::schedule) }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginStart = dp(3) })
+            addView(button("Schedule") { selected()?.let(::schedule) }, LinearLayout.LayoutParams(-1, dp(40)))
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
     }
 
