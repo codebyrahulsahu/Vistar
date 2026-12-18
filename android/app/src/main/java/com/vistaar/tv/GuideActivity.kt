@@ -149,6 +149,9 @@ class GuideActivity : Activity() {
             val d = { v: Int -> mobileDp(v) }
             val mobileAdapter = MobileRows()
             list.adapter = mobileAdapter
+            listOf<View>(pArt, pp.view, pLive, pWhen, pTitle, pDesc, watch, dayLabel).forEach {
+                (it.parent as? ViewGroup)?.removeView(it)
+            }
             (pTitle as TextView).textSize = 17f
             pWhen.textSize = 11f
             pDesc.textSize = 12f
