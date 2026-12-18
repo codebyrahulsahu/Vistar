@@ -17,6 +17,19 @@ object SharedPlayback {
     @Volatile var mutedByUser: Boolean = false
         private set
     @Volatile private var mutePreferenceLoaded = false
+    /** Preview-only mute state. It always starts muted and never changes the fullscreen preference. */
+    @Volatile var previewMuted: Boolean = true
+        private set
+
+    @Synchronized
+    fun setPreviewMuted(muted: Boolean, player: ExoPlayer? = instance) {
+        previewMuted = muted
+        player?.volume = if (muted) 0f else 1f
+    }
+
+    fun applyPreviewAudioState(player: ExoPlayer) {
+        player.volume = if (previewMuted) 0f else 1f
+    }
 
     @Synchronized
     private fun loadMutePreference() {
