@@ -84,18 +84,18 @@ internal fun langName(id: Int) = if (id < 0) Free.catName(id) else LANGUAGES[id]
 
 // ------------------------------------------------------------------ focus
 
-/** Idle fill, white fill with dark text when focused, slight zoom: the focus state for buttons and rows. */
+/** Navy idle fill with electric blue-to-cyan focus gradient and a crisp cyan edge. */
 internal fun View.focusSkin(radius: Int, idle: Int, scale: Float = 1.03f) {
     isFocusable = true; isClickable = true
     background = rr(idle, radius)
     setOnFocusChangeListener { v, f ->
-        v.background = rr(if (f) N.TEXT else idle, radius)
+        v.background = if (f) GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(N.ACCENT, N.CYAN)).apply { cornerRadius = radius.toFloat(); setStroke(context.px(2), N.CYAN) } else rr(idle, radius)
         recolor(v, f)
         v.animate().scaleX(if (f) scale else 1f).scaleY(if (f) scale else 1f).translationZ(if (f) 24f else 0f).setStartDelay(0).setDuration(120).start()
     }
 }
 
-/** Texts/icons tagged p (primary), s (secondary), m (muted icon), a (accent) swap to dark ink on a white fill. */
+/** Texts/icons retain white contrast on focused blue-cyan controls. */
 private fun recolor(v: View, f: Boolean) {
     when (v) {
         is Bar -> v.focused = f
