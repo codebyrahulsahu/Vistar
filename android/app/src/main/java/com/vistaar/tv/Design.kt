@@ -26,7 +26,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.Executors
 
-/** Shared look: frosted "glass" surfaces over a soft aurora background, tvOS-style focus. */
+/** Shared JioHotstar-inspired navy glass surfaces and crisp focus states. */
 
 internal fun Context.dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -39,10 +39,10 @@ internal fun Context.glass(radiusDp: Int, dark: Boolean = false) = StateListDraw
         GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, bottom)).apply {
             cornerRadius = dp(radiusDp).toFloat(); setStroke(dp(widthDp).coerceAtLeast(1), stroke)
         }
-    addState(intArrayOf(android.R.attr.state_focused), shape(0xFF303030.toInt(), 0xFF212121.toInt(), 0xFFFFFFFF.toInt(), 2))
-    addState(intArrayOf(android.R.attr.state_selected), shape(0xFF292929.toInt(), 0xFF181818.toInt(), 0x66FF0033, 1))
-    addState(intArrayOf(), if (dark) shape(0xF0181818.toInt(), 0xF00F0F0F.toInt(), 0x26FFFFFF, 1)
-                           else shape(0xFF212121.toInt(), 0xFF181818.toInt(), 0x26FFFFFF, 1))
+    addState(intArrayOf(android.R.attr.state_focused), shape(N.ACCENT, N.CYAN, N.CYAN, 2))
+    addState(intArrayOf(android.R.attr.state_selected), shape(0xFF17345F.toInt(), 0xFF10223D.toInt(), N.CYAN, 1))
+    addState(intArrayOf(), shape(if (dark) 0xF0151C2C.toInt() else 0xFF151C2C.toInt(),
+        if (dark) 0xF00F172A.toInt() else 0xFF0F172A.toInt(), 0x334A6A91, 1))
 }
 
 /** Gentle zoom on focus, like tvOS. */
@@ -99,7 +99,7 @@ class FrostedLayout(c: Context) : android.widget.LinearLayout(c) {
     private val photo = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
         colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(1.5f) }) // vibrancy, as on tvOS
     }
-    private val base = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x66080812 }
+    private val base = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x66151C2C }
     private val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.5f * density }
 
