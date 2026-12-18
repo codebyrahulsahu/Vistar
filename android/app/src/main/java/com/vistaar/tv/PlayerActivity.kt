@@ -799,11 +799,11 @@ class PlayerActivity : Activity() {
                     setOnClickListener { toggleBrowseChannels() }
                 }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(24) })
                 browseChannelList = LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL
+                    orientation = LinearLayout.HORIZONTAL
                     visibility = if (browseExpanded) View.VISIBLE else View.GONE
                     alpha = if (browseExpanded) 1f else 0f
                 }
-                addView(browseChannelList, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9) })
+                addView(android.widget.HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(browseChannelList, android.widget.HorizontalScrollView.LayoutParams(-2, -2)) }, LinearLayout.LayoutParams(-1, dp(112)).apply { topMargin = dp(9) })
             })
         }
         portraitDetails.setOnScrollChangeListener { _, _, _, _, _ ->
@@ -829,65 +829,82 @@ class PlayerActivity : Activity() {
     }
 
     private fun refreshBrowseChannels() {
-        if (!::browseChannelList.isInitialized) return
+        if (!::browseChannelList.isInitialized || channels.isEmpty()) return
         browseAnimation?.cancel(); browseAnimation = null
-        browseChannelList.layoutParams = browseChannelList.layoutParams.apply { height = ViewGroup.LayoutParams.WRAP_CONTENT }
         browseChannelList.visibility = if (browseExpanded) View.VISIBLE else View.GONE
         browseChannelList.alpha = if (browseExpanded) 1f else 0f
         browseChannelList.removeAllViews(); browseCards.clear()
-        browseMatches = browseChannels(channels, channels[index], Free.cats, GENRES)
+        // One shared registry gives Browse every Jio and free/custom-playlist channel exactly once.
+        browseMatches = Catalog.channelRegistry()
         appendBrowseCards()
-        browseChannelList.post { updateVisibleBrowseSnapshots() }
     }
 
     private fun appendBrowseCards() {
-        browseMatches.drop(browseCards.size).take(12).forEach { ch ->
-            val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; isFocusable = true }
-            val image = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-            val pin = ImageView(this).apply { setImageResource(R.drawable.ic_star); setColorFilter(Color.WHITE); background = rr(0xAA16191F.toInt(), dp(9)); setPadding(dp(4), dp(4), dp(4), dp(4)); visibility = if (Catalog.isFav(ch.id)) View.VISIBLE else View.GONE }
-            val thumbnail = object : FrameLayout(this) {
-                override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-                    val width = View.MeasureSpec.getSize(widthMeasureSpec)
-                    super.onMeasure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(width * 9 / 16, View.MeasureSpec.EXACTLY))
-                }
-            }.apply {
-                background = rr(0xFF17191D.toInt(), dp(14)); clipRound(dp(14))
-                addView(LogoBox(context, 120, 0, 0xFF17191D.toInt()).apply { bind(ch) },
-                    FrameLayout.LayoutParams(dp(150), dp(100), Gravity.CENTER))
-                addView(image, FrameLayout.LayoutParams(-1, -1))
-                addView(pin, FrameLayout.LayoutParams(dp(26), dp(26), Gravity.TOP or Gravity.START).apply { setMargins(dp(10), dp(10), 0, 0) })
-                addView(mobileText("● LIVE", 10, Color.WHITE, true).apply {
-                    gravity = Gravity.CENTER; setPadding(dp(8), dp(4), dp(8), dp(4)); background = rr(N.LIVE, dp(6))
-                }, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(10), dp(10)) })
+        browseMatches.drop(browseCards.size).forEach { ch ->
+            val selected = ch.id == channels.getOrNull(index)?.id
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                isFocusable = true; isClickable = true
+                setPadding(dp(5), dp(5), dp(5), dp(4))
+                background = rr(if (selected) N.SEL else Color.TRANSPARENT, dp(10),
+                    if (selected) N.CYAN else Color.TRANSPARENT, if (selected) dp(1) else 0)
             }
-            card.addView(thumbnail, LinearLayout.LayoutParams(-1, -2))
-            val category = if (ch.id < 0) Free.catName(ch.lang) else GENRES[ch.cat].orEmpty()
-            card.addView(LinearLayout(this).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                addView(LogoBox(context, 42, 21, N.SURFACE).apply { clipRound(dp(21)); bind(ch) }, LinearLayout.LayoutParams(dp(42), dp(42)))
-                addView(LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL
-                    addView(mobileText(Catalog.label(ch), 15, Color.WHITE, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
-                    addView(mobileText("$category · V Vistaar · Live Now", 12, N.TEXT2).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END },
-                        LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
-                }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(12) })
-            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+            val image = ImageView(this).apply { visibility = View.GONE }
+            val pin = ImageView(this).apply {
+                setImageResource(R.drawable.ic_star); setColorFilter(Color.WHITE)
+                background = rr(0xAA16191F.toInt(), dp(9)); setPadding(dp(4), dp(4), dp(4), dp(4))
+                visibility = if (Catalog.isFav(ch.id)) View.VISIBLE else View.GONE
+            }
+            val thumbnail = FrameLayout(this).apply {
+                background = rr(if (selected) 0xFF17345F.toInt() else N.SURFACE2, dp(12))
+                clipRound(dp(12))
+                addView(LogoBox(context, 66, 0, N.SURFACE2).apply { bind(ch) },
+                    FrameLayout.LayoutParams(dp(66), dp(52), Gravity.CENTER))
+                addView(pin, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.TOP or Gravity.END).apply { setMargins(0, dp(3), dp(3), 0) })
+                addView(image, FrameLayout.LayoutParams(-1, -1))
+            }
+            card.addView(thumbnail, LinearLayout.LayoutParams(dp(76), dp(58)))
+            card.addView(mobileText(Catalog.numberOf(ch.id).toString(), 10, if (selected) N.CYAN else N.MUTED, true),
+                LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(3) })
+            card.addView(mobileText(Catalog.label(ch), 10, if (selected) Color.WHITE else N.TEXT2, true).apply {
+                gravity = Gravity.CENTER; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            }, LinearLayout.LayoutParams(dp(86), -2))
+            val detector = android.view.GestureDetector(this, object : android.view.GestureDetector.SimpleOnGestureListener() {
+                override fun onDown(e: android.view.MotionEvent) = true
+                override fun onSingleTapConfirmed(e: android.view.MotionEvent): Boolean {
+                    openBrowseChannel(ch, landscape = false); return true
+                }
+                override fun onDoubleTap(e: android.view.MotionEvent): Boolean {
+                    openBrowseChannel(ch, landscape = true); return true
+                }
+            })
+            card.setOnTouchListener { _, event -> detector.onTouchEvent(event) }
             card.setOnLongClickListener {
-                it.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-                val pinned = Catalog.toggleFav(ch.id)
-                pin.visibility = if (pinned) View.VISIBLE else View.GONE
+                val fav = Catalog.toggleFav(ch.id); pin.visibility = if (fav) View.VISIBLE else View.GONE
                 true
             }
-            card.setOnClickListener {
-                val target = channels.indexOfFirst { it.id == ch.id }
-                if (target >= 0) { tune(target); updateTouchControls() }
-                portraitDetails.smoothScrollTo(0, 0)
-            }
-            val browseCard = BrowseCard(ch, thumbnail, image)
-            browseCards.add(browseCard)
-            browseChannelList.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(22) })
+            browseCards.add(BrowseCard(ch, thumbnail, image))
+            browseChannelList.addView(card, LinearLayout.LayoutParams(dp(96), dp(108)).apply { marginEnd = dp(7) })
         }
     }
+
+    private fun openBrowseChannel(ch: Channel, landscape: Boolean) {
+        // Browse spans the app-wide registry, so tune from that same unique channel order.
+        channels = Catalog.channelRegistry()
+        val target = channels.indexOfFirst { it.id == ch.id }
+        if (target < 0) return
+        tune(target)
+        if (landscape && phone) {
+            landscapeFullscreen = true
+            requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+        updateTouchControls()
+        portraitDetails.smoothScrollTo(0, 0)
+    }
+
+    private fun updateVisibleBrowseSnapshots() { /* Browse is now a logo strip, not a video-thumbnail gallery. */ }
+
+    private fun syncBrowseSnapshots() { browseSnapshots?.pause() }
 
     private fun toggleBrowseChannels() {
         if (!::browseChannelList.isInitialized) return
