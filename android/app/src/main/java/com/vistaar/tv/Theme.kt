@@ -36,11 +36,12 @@ import java.util.Locale
  * All sizes are written in the design's 1920x1080 pixels and scaled to the real screen by [px].
  */
 object N {
-    val BG = 0xFF07080A.toInt(); val SURFACE = 0xFF16191F.toInt(); val SURFACE2 = 0xFF0E1014.toInt()
-    val TEXT = 0xFFF5F6F8.toInt(); val TEXT2 = 0xFFD7DBE1.toInt(); val MUTED = 0xFFA3A9B4.toInt(); val DIM = 0xFF7E8592.toInt()
-    val INK = 0xFF07080A.toInt(); val INK2 = 0xFF3B4250.toInt()
-    val ACCENT = 0xFFFF3030.toInt(); val ACCENT_DK = 0xFFB31217.toInt(); val LIVE = 0xFFFF3030.toInt()
-    val GLASS = 0xE6161616.toInt(); val HAIR = 0x22FFFFFF; val SEL = 0x33FF3030; val FILL = 0x24FF3030
+    // YouTube-style dark palette shared by every native screen.
+    val BG = 0xFF0F0F0F.toInt(); val SURFACE = 0xFF181818.toInt(); val SURFACE2 = 0xFF212121.toInt()
+    val TEXT = 0xFFFFFFFF.toInt(); val TEXT2 = 0xFFAAAAAA.toInt(); val MUTED = 0xFF909090.toInt(); val DIM = 0xFF717171.toInt()
+    val INK = 0xFF000000.toInt(); val INK2 = 0xFF444444.toInt()
+    val ACCENT = 0xFFFF0033.toInt(); val ACCENT_DK = 0xFFCC002A.toInt(); val LIVE = 0xFFFF0033.toInt()
+    val GLASS = 0xE6181818.toInt(); val HAIR = 0x26FFFFFF; val SEL = 0x33FF0033; val FILL = 0x24FF0033
 }
 
 internal fun Context.px(v: Int): Int = (v * resources.displayMetrics.widthPixels / 1920f).toInt()
