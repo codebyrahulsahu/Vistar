@@ -47,7 +47,11 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).build(), /* handleAudioFocus = */ false)
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(2_000, 8_000, 500, 1_000).build()).build().also { np ->
                 player = np; np.volume = 0f; np.setVideoTextureView(tv)
-                np.trackSelectionParameters = np.trackSelectionParameters.buildUpon().setMaxVideoSize(maxWidth, maxHeight).build()
+                // Previews are video-only, even on devices where the audio output ignores player volume.
+                np.trackSelectionParameters = np.trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                    .setMaxVideoSize(maxWidth, maxHeight)
+                    .build()
                 np.addListener(object : Player.Listener {
                     override fun onRenderedFirstFrame() { RemoteLog.d("preview ok: ${current?.name}"); if (live == gen) view.animate().alpha(1f).setDuration(200).start() }
                     override fun onVideoSizeChanged(v: VideoSize) { if (v.height > 0) view.setAspectRatio(v.width * v.pixelWidthHeightRatio / v.height) }
