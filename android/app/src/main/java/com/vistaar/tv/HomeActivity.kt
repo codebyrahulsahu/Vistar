@@ -164,7 +164,7 @@ class HomeActivity : Activity() {
             listOf(recent, favs).forEach { addView(it.box, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = px(28) }) }
         }
         fun dp(value: Int) = mobileDp(value)
-        val mobileBar = if (phone) mobileNav(HomeActivity::class.java) { Catalog.start(true); refresh() } else null
+        val mobileBar = if (phone) mobileNav(HomeActivity::class.java) else null
         if (phone) {
             column.setPadding(0, dp(14), 0, dp(28))
             heroName.textSize = 14f; heroNum.textSize = 12f; heroUntil.textSize = 13f
@@ -188,8 +188,10 @@ class HomeActivity : Activity() {
         }
         if (mobileBar != null) {
             setContentView(LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK)
-                addView(mobileBar); addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+                orientation = LinearLayout.VERTICAL; setBackgroundColor(N.BG)
+                addView(mobileTopBar { Catalog.start(true); refresh() })
+                addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+                addView(mobileBar)
             })
             return
         }
