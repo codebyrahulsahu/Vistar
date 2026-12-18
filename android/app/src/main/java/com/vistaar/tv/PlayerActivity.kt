@@ -113,7 +113,7 @@ class PlayerActivity : Activity() {
     private fun appendChannelDigit(digit: Int) {
         if (digit !in 0..9 || !::numberHud.isInitialized || controlsLocked || isFinishing ||
             (Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode)) return
-        if (numberInput.length >= 9) return
+        // Number input is intentionally not capped to nine digits.
         ui.removeCallbacks(hideNumberHud); ui.removeCallbacks(finishNumberEntry)
         numberInput += digit.toString()
         renderNumberInput()
@@ -383,6 +383,7 @@ class PlayerActivity : Activity() {
         val replaySrno = intent.getLongExtra("replaySrno", -1)
 
         player = SharedPlayback.get(this)
+        SharedPlayback.applyUserAudioState(player)
         playbackListener = object : Player.Listener {
                 override fun onPlayerError(e: PlaybackException) {
                     thumbnailReadyGeneration = -1; browseSnapshots?.pause()
@@ -478,7 +479,7 @@ class PlayerActivity : Activity() {
             lastId = want; resolvedGeneration = gen; resolvingLive = false
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                 .setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE).setMaxVideoBitrate(Int.MAX_VALUE).build()
-            player.volume = 1f
+            SharedPlayback.applyUserAudioState(player)
             player.playWhenReady = true
             Catalog.pushRecent(want)
             updateBuffering(); showInfo()
@@ -703,14 +704,12 @@ class PlayerActivity : Activity() {
     }
 
     private var arrangeControls: () -> Unit = {}
-    private var unmutedVolume = 1f
-
     private fun toggleMute() {
-        if (player.volume > 0f) { unmutedVolume = player.volume; player.volume = 0f }
-        else player.volume = unmutedVolume
-        audioShortcut.contentDescription = if (player.volume == 0f) "Unmute" else "Mute"
-        audioShortcut.alpha = if (player.volume == 0f) .55f else 1f
-        audioShortcut.setImageResource(if (player.volume == 0f) R.drawable.ic_preview_muted else R.drawable.ic_audio)
+        SharedPlayback.setMutedByUser(!SharedPlayback.mutedByUser, player)
+        val muted = SharedPlayback.mutedByUser
+        audioShortcut.contentDescription = if (muted) "Unmute" else "Mute"
+        audioShortcut.alpha = if (muted) .55f else 1f
+        audioShortcut.setImageResource(if (muted) R.drawable.ic_preview_muted else R.drawable.ic_audio)
     }
 
     @Suppress("DEPRECATION")
