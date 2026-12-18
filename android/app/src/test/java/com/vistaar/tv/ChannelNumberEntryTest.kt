@@ -11,6 +11,7 @@ class ChannelNumberEntryTest {
         assertEquals(1, matchChannelNumber(numbers, "002"))
         assertEquals(2, matchChannelNumber(numbers, "1001"))
         assertNull(matchChannelNumber(numbers, "1"))
+        assertEquals(2, matchChannelNumber(numbers, "0001001"))
     }
     @Test fun invalidAndMissingNumbersDoNotTune() {
         assertNull(matchChannelNumber(emptyList(), "1"))
@@ -18,5 +19,6 @@ class ChannelNumberEntryTest {
         assertNull(matchChannelNumber(listOf(1), ""))
         assertNull(matchChannelNumber(listOf(1), "1a"))
         assertNull(matchChannelNumber(listOf(1), "999999999999999"))
+        assertEquals(0, matchChannelNumber(listOf(1234567890), "1234567890"))
     }
 }
