@@ -162,6 +162,10 @@ class SettingsActivity : Activity() {
                 addView(settingsText("Home", 20, 13, N.TEXT2), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(4) })
                 setOnClickListener { goTo(HomeActivity::class.java) }
             }, LinearLayout.LayoutParams(-2, dp(44)))
+            addView(icon(R.drawable.ic_search, 20, N.TEXT2).apply {
+                setPadding(dp(10), dp(10), dp(10), dp(10)); contentDescription = "Search"
+                setOnClickListener { goTo(SearchActivity::class.java) }
+            }, LinearLayout.LayoutParams(dp(42), dp(44)).apply { marginStart = dp(5) })
         }, LinearLayout.LayoutParams(-1, dp(56)))
         root.addView(View(this).apply { setBackgroundColor(N.HAIR) }, LinearLayout.LayoutParams(-1, dp(1)))
         val sidebarWidth = dp((resources.configuration.screenWidthDp * .32f).toInt().coerceIn(108, 170))
