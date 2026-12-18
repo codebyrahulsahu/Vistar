@@ -53,7 +53,8 @@ open class FreeTvActivity : Activity() {
     private var cat: String? = null
     private var channels: List<Channel> = emptyList()
     private var previewCh: Channel? = null
-    private val pp by lazy { PreviewPlayer(this) }
+    // Free/HD previews carry sound while browsing (unlike the silent, button-less Jio TV preview).
+    private val pp by lazy { PreviewPlayer(this, withAudio = true) }
     private val ui = Handler(Looper.getMainLooper())
 
     override fun onCreate(b: Bundle?) {
