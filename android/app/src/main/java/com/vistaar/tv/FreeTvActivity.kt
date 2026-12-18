@@ -70,13 +70,7 @@ open class FreeTvActivity : Activity() {
         pArt = ArtView(this); pLogo = LogoBox(this, size(64, 36), size(14, 7))
         pCat = text(18, 12, N.TEXT2); pMeta = text(20, 12, N.MUTED); pTitle = text(40, 18, N.TEXT, 600).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
         pSub = text(20, 12, N.MUTED); pNote = text(22, 12, N.TEXT2).apply { maxLines = 3; setLineSpacing(0f, 1.3f) }
-        val watchBtn = LinearLayout(this).apply {
-            gravity = Gravity.CENTER; focusSkin(px(14), N.FILL, 1.04f); setPadding(px(28), 0, px(28), 0)
-            addView(icon(R.drawable.ic_play, 22, N.TEXT, "p"), LinearLayout.LayoutParams(px(22), px(22)))
-            addView(if (mobile) mobileText("Watch", 14, bold = true) else txt("Watch", 22, N.TEXT, 500, tag = "p"), LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(12) })
-            background = rr(0xAA090C14.toInt(), px(18), 0x55FFFFFF, px(1)); elevation = px(4).toFloat()
-            setOnClickListener { previewCh?.let { play(it) } }
-        }
+        val watchBtn = previewWatchButton(this) { previewCh?.let { play(it) } }
         val artBox = FrameLayout(this).apply {
             clipRound(px(24))
             addView(pArt, FrameLayout.LayoutParams(-1, -1))
