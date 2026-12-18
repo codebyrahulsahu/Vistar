@@ -632,7 +632,10 @@ class PlayerActivity : Activity() {
                 setOnClickListener { showQualityPopup(it) }
             }, LinearLayout.LayoutParams(dp(42), dp(42)))
         }
-        audioShortcut = headerIcon(R.drawable.ic_audio, "Mute") { toggleMute() }
+        audioShortcut = headerIcon(if (SharedPlayback.mutedByUser) R.drawable.ic_preview_muted else R.drawable.ic_audio,
+            if (SharedPlayback.mutedByUser) "Unmute" else "Mute") { toggleMute() }.apply {
+            alpha = if (SharedPlayback.mutedByUser) .55f else 1f
+        }
         numberPadToggle = headerIcon(R.drawable.ic_player_keypad, "Toggle channel keypad") {
             setNumberPadVisible(numberPad?.visibility != View.VISIBLE)
             resetMobileAutoHide()
