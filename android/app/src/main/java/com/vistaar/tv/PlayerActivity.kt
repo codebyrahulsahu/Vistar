@@ -609,7 +609,7 @@ class PlayerActivity : Activity() {
         fun glass(radius: Int = 18) = rr(N.SURFACE, dp(radius), 0x33FFFFFF, dp(1))
         fun headerIcon(res: Int, desc: String, run: (View) -> Unit) = ImageView(this).apply {
             setImageResource(res); setColorFilter(Color.WHITE); val pad = dp(10); setPadding(pad, pad, pad, pad)
-            contentDescription = desc; background = glass(16); isFocusable = true; setOnClickListener { run(it) }
+            contentDescription = desc; background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT); isFocusable = true; setOnClickListener { run(it) }
         }
         mobileTitle = mobileText("", 14, bold = true).apply { isSingleLine = true; ellipsize = TextUtils.TruncateAt.END }
         val back = headerIcon(R.drawable.ic_left, "Back to channels") { finish() }
@@ -645,23 +645,23 @@ class PlayerActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             fun channelButton(icon: Int, desc: String, direction: Int) = ImageView(context).apply {
                 setImageResource(icon); setColorFilter(Color.WHITE); setPadding(dp(7), dp(7), dp(7), dp(7))
-                background = glass(16); contentDescription = desc; isFocusable = true
+                background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT); contentDescription = desc; isFocusable = true
                 isEnabled = channels.size > 1; alpha = if (isEnabled) 1f else .4f
                 setOnClickListener { switchAdjacentChannel(direction) }
             }
-            playPause.background = glass(36)
+            playPause.background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
             addView(channelButton(R.drawable.ic_channel_previous, "Previous channel", -1), LinearLayout.LayoutParams(dp(32), dp(32)))
             addView(playPause, LinearLayout.LayoutParams(dp(72), dp(72)).apply { marginStart = dp(24) })
             addView(channelButton(R.drawable.ic_channel_next, "Next channel", 1), LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginStart = dp(24) })
         }
         val lock = touchButton("Lock", R.drawable.ic_lock) { controlsLocked = true; showMobileControls(false) }
         unlockControl = mobileText("Unlock", 14, bold = true).apply {
-            gravity = Gravity.CENTER; background = glass(14); visibility = View.GONE
+            gravity = Gravity.CENTER; background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT); visibility = View.GONE
             setOnClickListener { controlsLocked = false; showMobileControls(true) }
         }
         goLiveControl = LinearLayout(this).apply {
             gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL
-            background = rr(N.ACCENT, dp(18)); setPadding(dp(11), dp(8), dp(11), dp(8))
+            background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT); setPadding(dp(11), dp(8), dp(11), dp(8))
             addView(icon(R.drawable.ic_live, 16, Color.WHITE), LinearLayout.LayoutParams(dp(16), dp(16)))
             addView(mobileText("Go Live", 12, Color.WHITE, true), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(5) })
             contentDescription = "Go Live"; visibility = View.GONE
@@ -671,7 +671,7 @@ class PlayerActivity : Activity() {
             recordCard = touchButton("Record", R.drawable.ic_record) { toggleRecording() }.also {
                 (it.getChildAt(0) as ImageView).setColorFilter(N.ACCENT)
                 it.getChildAt(1).visibility = View.GONE
-                it.background = glass(16)
+                it.background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
                 mobileHeader.addView(it, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginStart = dp(5) })
             }
         }
@@ -682,17 +682,17 @@ class PlayerActivity : Activity() {
         }
         arrangeControls = {
             val portrait = portraitPlayer
-            mobileHeader.background = if (portrait) null else glass()
+            mobileHeader.background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
             back.setImageResource(if (portrait) R.drawable.ic_down else R.drawable.ic_left)
             brand.visibility = if (portrait) View.GONE else View.VISIBLE
             brandName.visibility = if (portrait) View.GONE else View.VISIBLE
             liveBadgeMobile.background = if (portrait) rr(N.LIVE, dp(9)) else null
             liveBadgeMobile.textSize = if (portrait) 10f else 14f
             liveBadgeMobile.setPadding(dp(6), if (portrait) dp(3) else 0, dp(if (portrait) 6 else 10), if (portrait) dp(3) else 0)
-            touchControls.background = if (portrait) null else glass(22)
+            touchControls.background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
             touchControls.removeAllViews()
             fun addAction(card: LinearLayout, width: Int, iconOnly: Boolean = false, gap: Int = 4) {
-                card.background = if (portrait) rr(N.SURFACE2, dp(if (iconOnly) 12 else 20)) else glass(16)
+                card.background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
                 card.getChildAt(1).visibility = if (iconOnly) View.GONE else View.VISIBLE
                 touchControls.addView(card, LinearLayout.LayoutParams(dp(width), dp(if (portrait) 44 else 60)).apply { marginEnd = dp(gap) })
             }
