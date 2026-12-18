@@ -648,6 +648,9 @@ class PlayerActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 29) {
             recordCard = touchButton("Record", R.drawable.ic_record) { toggleRecording() }.also {
                 (it.getChildAt(0) as ImageView).setColorFilter(N.LIVE)
+                // Keep Record in the same top floating pill as the channel and overflow menu.
+                mobileHeader.addView(it, mobileHeader.childCount - 1,
+                    LinearLayout.LayoutParams(dp(64), dp(42)).apply { marginEnd = dp(5) })
             }
         }
         val fit = touchButton("Fit / Zoom", R.drawable.ic_aspect) { cycleAspect() }
@@ -674,7 +677,6 @@ class PlayerActivity : Activity() {
             }
             if (!portrait) addAction(lock, 60)
             addAction(goLive, 60)
-            recordCard?.let { addAction(it, 60) }
             touchControls.addView(audioShortcut, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(4) })
             touchControls.addView(numberPadToggle, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(4) })
             touchControls.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
