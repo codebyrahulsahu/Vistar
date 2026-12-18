@@ -28,18 +28,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** Keeps double taps confined to the same channel and the system double-tap interval. */
-internal class ChannelTapTracker(private val timeoutMs: Long) {
-    private var lastId: Long? = null
-    private var lastTime = 0L
-    fun reset() { lastId = null }
-    fun tap(id: Long, time: Long): Boolean {
-        val doubleTap = lastId == id && time >= lastTime && time - lastTime <= timeoutMs
-        if (doubleTap) reset() else { lastId = id; lastTime = time }
-        return doubleTap
-    }
-}
-
 /** Portrait three-column Jio TV browser. Data and preview artwork are read from local caches only. */
 internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -74,7 +62,6 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
     private val channelList = RecyclerView(activity)
     private val categories = CategoryAdapter()
     private val channelAdapter = ChannelAdapter()
-    private val channelTaps = ChannelTapTracker(ViewConfiguration.getDoubleTapTimeout().toLong())
     private val genreTab = activity.mobileText("Genre", 11, Color.WHITE, true)
     private val languageTab = activity.mobileText("Language", 11, Color.WHITE, true)
     private val image = ImageView(activity).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
@@ -223,32 +210,38 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
         override fun onCreateViewHolder(parent: ViewGroup, type: Int): Holder = Holder(text("", 11, N.TEXT2).apply { minHeight = dp(42); gravity = Gravity.CENTER_VERTICAL; setPadding(dp(5), dp(4), dp(3), dp(4)); maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
         override fun onBindViewHolder(h: Holder, pos: Int) {
             val c = items[pos]; h.label.text = "${c.second}  ${c.third}"; h.label.background = rr(if (category == c.first) N.SEL else Color.TRANSPARENT, dp(8))
-            h.label.setOnClickListener { channelTaps.reset(); category = c.first; refresh(); channelList.scrollToPosition(0) }
+            h.label.setOnClickListener { category = c.first; refresh(); channelList.scrollToPosition(0) }
         }
     }
     private inner class ChannelAdapter : RecyclerView.Adapter<ChannelAdapter.Holder>() {
-        inner class Holder(val row: LinearLayout, val num: TextView, val logo: LogoBox, val name: TextView, val programme: TextView, val progress: android.widget.ProgressBar) : RecyclerView.ViewHolder(row) { var job: Job? = null }
+        inner class Holder(val row: LinearLayout, val num: TextView, val logo: LogoBox, val name: TextView, val programme: TextView, val progress: android.widget.ProgressBar, val watch: TextView) : RecyclerView.ViewHolder(row) { var job: Job? = null }
         override fun getItemCount() = filtered.size
         override fun onCreateViewHolder(parent: ViewGroup, type: Int): Holder {
             val num = text("", 9, N.MUTED); val logo = LogoBox(activity, 24, 6, N.SURFACE)
             val name = text("", 11, Color.WHITE, true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
             val programme = text("", 9, N.MUTED).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
             val progress = android.widget.ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; progressTintList = android.content.res.ColorStateList.valueOf(N.LIVE) }
+            val watch = text("Watch", 9, Color.WHITE, true).apply {
+                gravity = Gravity.CENTER; setPadding(dp(7), dp(6), dp(7), dp(6))
+                background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(N.ACCENT, N.CYAN)).apply { cornerRadius = dp(7).toFloat() }
+                isFocusable = true
+            }
             val row = LinearLayout(activity).apply {
                 gravity = Gravity.CENTER_VERTICAL; setPadding(dp(3), dp(5), dp(3), dp(5)); minimumHeight = dp(56)
                 addView(num, LinearLayout.LayoutParams(dp(22), -2)); addView(logo, LinearLayout.LayoutParams(dp(24), dp(24)))
                 addView(LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; addView(name); addView(programme); addView(progress, LinearLayout.LayoutParams(-1, dp(2)).apply { topMargin = dp(3) }) },
                     LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(4) })
                 addView(text("LIVE", 8, Color.WHITE, true).apply { setPadding(dp(3), dp(2), dp(3), dp(2)); background = rr(N.LIVE, dp(4)) }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(2) })
+                addView(watch, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(5) })
             }
-            return Holder(row, num, logo, name, programme, progress)
+            return Holder(row, num, logo, name, programme, progress, watch)
         }
         override fun onBindViewHolder(h: Holder, pos: Int) {
             h.job?.cancel(); val ch = filtered[pos]
             h.num.text = Catalog.numberOf(ch.id).toString(); h.logo.bindCached(ch); h.name.text = Catalog.label(ch); h.programme.text = ""; h.progress.progress = 0
-            h.row.background = rr(if (ch.id == selectedId) N.SEL else Color.TRANSPARENT, dp(8)); h.row.setOnClickListener {
-                if (channelTaps.tap(ch.id, SystemClock.uptimeMillis())) play(ch) else select(ch.id)
-            }
+            h.row.background = rr(if (ch.id == selectedId) N.SEL else Color.TRANSPARENT, dp(8))
+            h.row.setOnClickListener { select(ch.id) }
+            h.watch.setOnClickListener { play(ch) }
             h.job = scope.launch {
                 try {
                     val dao = withContext(Dispatchers.IO) { XmltvDatabase.get(activity).programmes() }
