@@ -456,6 +456,10 @@ class GuideActivity : Activity() {
                         addView(number); addView(name)
                     }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = d(9) })
                     addView(mobileBadge())
+                    addView(mobileText("Watch", 10, Color.WHITE, true).apply {
+                        gravity = Gravity.CENTER; background = rr(N.ACCENT, d(7)); setPadding(d(7), d(5), d(7), d(5))
+                        setOnClickListener { play(ch) }
+                    }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = d(7) })
                 })
                 addView(programmes, LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(7) })
             }
@@ -467,7 +471,7 @@ class GuideActivity : Activity() {
             holder.boundId = ch.id
             holder.logo.bind(ch); holder.number.text = Catalog.numberOf(ch.id).toString()
             holder.name.text = Catalog.label(ch)
-            holder.root.setOnClickListener { showSel(ch, null) }
+            holder.root.installChannelRowGestures(onPreview = { showSel(ch, null) }, onWatch = { play(ch) })
             holder.programmes.removeAllViews()
             Epg.load(ch.id, dayForRow) { entries ->
                 if (holder.boundId != ch.id || day != dayForRow) return@load
