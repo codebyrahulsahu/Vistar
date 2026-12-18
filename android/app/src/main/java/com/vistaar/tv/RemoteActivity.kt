@@ -56,6 +56,67 @@ class RemoteActivity : Activity() {
             listOf("1  Join the same Wi-Fi as this TV.", "2  Scan the code, or type the address in your phone's browser.", "3  Enter the PIN. Arrows, OK and a text box appear.")
                 .forEach { addView(txt(it, 22, N.TEXT2), LinearLayout.LayoutParams(px(760), -2).apply { topMargin = px(14) }) }
         }
+        if (portraitMode) {
+            val d = { v: Int -> mobileDp(v) }
+            address.textSize = 17f
+            pin.textSize = 44f
+            status.textSize = 13f
+            toggleLabel.textSize = 17f
+            toggle.setPadding(d(24), d(12), d(24), d(12))
+            toggle.background = rr(N.TEXT, d(14))
+            qr.background = rr(N.TEXT, d(18))
+            qr.setPadding(d(12), d(12), d(12), d(12))
+            (address.parent as? android.view.ViewGroup)?.removeView(address)
+            (pin.parent as? android.view.ViewGroup)?.removeView(pin)
+            val mobileSteps = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                listOf("1. Join the same Wi-Fi as this TV.",
+                    "2. Scan the QR code or open the address in your phone browser.",
+                    "3. Enter the PIN. The remote and text box will appear.")
+                    .forEach { addView(mobileText(it, 13, N.TEXT2).apply { setLineSpacing(0f, 1.2f) },
+                        LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(9) }) }
+            }
+            val mobileInfo = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(mobileText("ADDRESS", 11, N.ACCENT, true))
+                addView(address, LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(4) })
+                addView(mobileText("PIN", 11, N.ACCENT, true), LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(14) })
+                addView(pin, LinearLayout.LayoutParams(-1, -2))
+            }
+            val mobileBody = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(d(16), d(12), d(16), d(24))
+                addView(mobileText("Phone remote", 23, N.TEXT, true))
+                addView(mobileText("Use your phone to navigate and type on Vistaar.", 13, N.MUTED).apply { setLineSpacing(0f, 1.2f) },
+                    LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(5) })
+                addView(qr, LinearLayout.LayoutParams(d(176), d(176)).apply { gravity = Gravity.CENTER; topMargin = d(18) })
+                addView(mobileInfo, LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(16) })
+                addView(mobileSteps, LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(18) })
+                addView(status, LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(16) })
+                addView(toggle, LinearLayout.LayoutParams(-1, d(50)).apply { topMargin = d(14) })
+            }
+            setContentView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(N.BG)
+                addView(LinearLayout(context).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(d(14), 0, d(12), 0)
+                    addView(BrandMark(context), LinearLayout.LayoutParams(d(27), d(27)))
+                    addView(mobileText("Vistaar", 20, N.TEXT, true), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = d(8) })
+                    addView(mobileText("‹ Settings", 13, N.TEXT2, true).apply {
+                        gravity = Gravity.CENTER; setPadding(d(10), d(9), d(10), d(9)); background = rr(N.SURFACE, d(10))
+                        setOnClickListener { finish() }
+                    })
+                }, LinearLayout.LayoutParams(-1, d(54)))
+                addView(View(context).apply { setBackgroundColor(N.HAIR) }, LinearLayout.LayoutParams(-1, d(1)))
+                addView(android.widget.ScrollView(context).apply {
+                    isFillViewport = true; isVerticalScrollBarEnabled = false; addView(mobileBody)
+                }, LinearLayout.LayoutParams(-1, 0, 1f))
+            })
+            render()
+            return
+        }
+
         setContentView(FrameLayout(this).apply {
             setBackgroundColor(N.BG); noClip()
             addView(back, FrameLayout.LayoutParams(-2, px(52)).apply { setMargins(px(96), px(54), 0, 0) })

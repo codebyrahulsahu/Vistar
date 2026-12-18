@@ -54,6 +54,79 @@ class RenameActivity : Activity(), RemoteText {
             gravity = Gravity.CENTER; focusSkin(px(16), N.FILL, 1.03f); setPadding(px(28), 0, px(28), 0)
             addView(txt("Use original name", 22, N.TEXT, 500, tag = "p")); setOnClickListener { Catalog.rename(ch, ""); finish() }
         }
+        if (portraitMode) {
+            val d = { v: Int -> mobileDp(v) }
+            field.textSize = 17f
+            (field.parent as? android.view.ViewGroup)?.removeView(field)
+            val mobileBox = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(d(12), d(12), d(12), d(12))
+                background = rr(N.SURFACE, d(12), N.ACCENT, d(1))
+                addView(field, LinearLayout.LayoutParams(-1, -2))
+            }
+            fun mobileKey(label: String, action: () -> Unit) = FrameLayout(this).apply {
+                background = rr(N.SURFACE, d(8), N.HAIR, d(1)); isFocusable = true
+                addView(mobileText(label, if (label.length > 2) 12 else 16, N.TEXT, true),
+                    FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+                setOnClickListener { action() }
+            }
+            fun mobileRow(vararg keys: Pair<String, () -> Unit>) = LinearLayout(this).apply {
+                keys.forEachIndexed { i, pair ->
+                    addView(mobileKey(pair.first, pair.second), LinearLayout.LayoutParams(0, d(42), 1f).apply {
+                        if (i > 0) marginStart = d(5)
+                    })
+                }
+            }
+            val mobileKeyboard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                listOf("abcde", "fghij", "klmno", "pqrst", "uvwxy", "z0123", "456789").forEach { row ->
+                    addView(mobileRow(*row.map { ch -> ch.uppercaseChar().toString() to { type(ch) } }.toTypedArray()),
+                        LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(6) })
+                }
+                addView(mobileRow("Caps" to { caps = !caps; update() }, "Space" to { type(' ') },
+                    "&" to { type('&') }, "-" to { type('-') },
+                    "⌫" to { name = name.dropLast(1); update() }, "Clear" to { name = ""; update() }),
+                    LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(6) })
+            }
+            val mobileSave = mobileText("Save name", 15, N.INK, true).apply {
+                gravity = Gravity.CENTER; background = rr(N.TEXT, d(10)); isFocusable = true
+                setPadding(0, d(12), 0, d(12))
+                setOnClickListener { Catalog.rename(ch, name); finish() }
+            }
+            val mobileOriginal = mobileText("Use original name", 14, N.TEXT, true).apply {
+                gravity = Gravity.CENTER; background = rr(N.SURFACE, d(10)); isFocusable = true
+                setPadding(0, d(12), 0, d(12))
+                setOnClickListener { Catalog.rename(ch, ""); finish() }
+            }
+            val body = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(d(14), d(12), d(14), d(22))
+                addView(mobileText("Rename channel", 22, N.TEXT, true))
+                addView(mobileText("Original name: ${ch.name}", 12, N.MUTED).apply { maxLines = 2 },
+                    LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(5); bottomMargin = d(12) })
+                addView(mobileBox)
+                addView(mobileKeyboard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(10) })
+                addView(mobileSave, LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(12) })
+                addView(mobileOriginal, LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(7) })
+            }
+            setContentView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setBackgroundColor(N.BG)
+                addView(LinearLayout(context).apply {
+                    gravity = Gravity.CENTER_VERTICAL; setPadding(d(14), 0, d(12), 0)
+                    addView(BrandMark(context), LinearLayout.LayoutParams(d(27), d(27)))
+                    addView(mobileText("Vistaar", 20, N.TEXT, true), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = d(8) })
+                    addView(mobileText("‹ Favourites", 13, N.TEXT2, true).apply {
+                        gravity = Gravity.CENTER; setPadding(d(10), d(9), d(10), d(9)); background = rr(N.SURFACE, d(10))
+                        setOnClickListener { finish() }
+                    })
+                }, LinearLayout.LayoutParams(-1, d(54)))
+                addView(View(context).apply { setBackgroundColor(N.HAIR) }, LinearLayout.LayoutParams(-1, d(1)))
+                addView(android.widget.ScrollView(context).apply { isFillViewport = true; isVerticalScrollBarEnabled = false; addView(body) },
+                    LinearLayout.LayoutParams(-1, 0, 1f))
+            })
+            update()
+            return
+        }
+
         setContentView(FrameLayout(this).apply {
             setBackgroundColor(N.BG); noClip()
             addView(LinearLayout(context).apply {
