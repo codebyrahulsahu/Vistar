@@ -13,6 +13,20 @@ object SharedPlayback {
     data class PreviewHandoff(val channelId: Long, val cur: Program?, val nxt: Program?)
 
     @Volatile private var instance: ExoPlayer? = null
+    /** Only an explicit user mute action changes this value; surfaces and channel changes never do. */
+    @Volatile var mutedByUser: Boolean = false
+        private set
+
+    @Synchronized
+    fun setMutedByUser(muted: Boolean, player: ExoPlayer? = instance) {
+        mutedByUser = muted
+        player?.volume = if (muted) 0f else 1f
+    }
+
+    fun applyUserAudioState(player: ExoPlayer) {
+        player.volume = if (mutedByUser) 0f else 1f
+    }
+
     @Volatile private var previewChannelId: Long = -1L
     @Volatile private var previewResolved: Streams.Resolved? = null
     @Volatile var handoffPending: Boolean = false
