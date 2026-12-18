@@ -64,6 +64,99 @@ class PlaylistActivity : Activity(), RemoteText {
                 }, LinearLayout.LayoutParams(-1, px(68)).apply { bottomMargin = px(8) })
             }
         }
+        if (portraitMode) {
+            val d = { v: Int -> mobileDp(v) }
+            urlText.textSize = 15f
+            urlText.maxLines = 3
+            status.textSize = 13f
+            val mobileBox = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(d(12), d(10), d(12), d(10))
+                background = rr(N.SURFACE, d(12), N.ACCENT, d(1))
+                addView(urlText, LinearLayout.LayoutParams(-1, -2))
+            }
+            fun mobileKey(label: String, action: () -> Unit, weight: Float = 1f) = FrameLayout(this).apply {
+                background = rr(N.SURFACE, d(8), N.HAIR, d(1))
+                isFocusable = true; isClickable = true
+                minimumHeight = d(42)
+                addView(mobileText(label, if (label.length > 3) 12 else 15, N.TEXT, true),
+                    FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+                setOnClickListener { action() }
+                tag = weight
+            }
+            fun mobileRow(vararg entries: Pair<String, () -> Unit>) = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                entries.forEachIndexed { i, entry ->
+                    addView(mobileKey(entry.first, entry.second), LinearLayout.LayoutParams(0, d(42), 1f).apply {
+                        if (i > 0) marginStart = d(5)
+                    })
+                }
+            }
+            val mobileKeyboard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                val chars = listOf("abcdefghij", "klmnopqrst", "uvwxyz0123", "456789")
+                chars.forEach { row ->
+                    addView(mobileRow(*row.map { ch -> ch.toString().uppercase() to { type(ch.toString()) } }.toTypedArray()),
+                        LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(6) })
+                }
+                addView(mobileRow(
+                    ":" to { type(":") }, "/" to { type("/") }, "." to { type(".") }, "-" to { type("-") },
+                    "_" to { type("_") }, "?" to { type("?") }, "=" to { type("=") }, "&" to { type("&") }),
+                    LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(6) })
+                addView(mobileRow("https://" to { url = "https://"; update() },
+                    "⌫" to { if (url.isNotEmpty()) { url = url.dropLast(1); update() } },
+                    "Clear" to { url = ""; update() }),
+                    LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(6) })
+            }
+            val mobileUse = mobileText("Use this link", 15, N.INK, true).apply {
+                gravity = Gravity.CENTER; background = rr(N.TEXT, d(12)); isFocusable = true
+                setPadding(0, d(13), 0, d(13)); setOnClickListener { apply(url.trim()) }
+            }
+            val countries = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            presets.forEachIndexed { i, (name, code) ->
+                val link = "https://iptv-org.github.io/iptv/countries/$code.m3u"
+                countries.addView(LinearLayout(context).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = rr(N.SURFACE, d(10), N.HAIR, d(1))
+                    isFocusable = true; setPadding(d(12), 0, d(12), 0)
+                    addView(mobileText(name, 14, N.TEXT, true), LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(mobileText(if (i == 0) "DEFAULT" else code.uppercase(), 11, N.MUTED, true))
+                    setOnClickListener { url = link; update(); apply(link) }
+                }, LinearLayout.LayoutParams(-1, d(46)).apply { bottomMargin = d(6) })
+            }
+            val mobileBody = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(d(14), d(12), d(14), d(24))
+                addView(mobileText("Free TV playlist", 22, N.TEXT, true))
+                addView(mobileText("Choose a country playlist or enter your own M3U link.", 13, N.MUTED),
+                    LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(5); bottomMargin = d(12) })
+                addView(mobileBox)
+                addView(mobileKeyboard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(8) })
+                addView(mobileUse, LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(10) })
+                addView(status, LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(9) })
+                addView(mobileText("Country playlists", 17, N.TEXT, true),
+                    LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(20); bottomMargin = d(8) })
+                addView(countries)
+            }
+            setContentView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setBackgroundColor(N.BG)
+                addView(LinearLayout(context).apply {
+                    gravity = Gravity.CENTER_VERTICAL; setPadding(d(14), 0, d(12), 0)
+                    addView(BrandMark(context), LinearLayout.LayoutParams(d(27), d(27)))
+                    addView(mobileText("Vistaar", 20, N.TEXT, true), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = d(8) })
+                    addView(mobileText("‹ Settings", 13, N.TEXT2, true).apply {
+                        gravity = Gravity.CENTER; setPadding(d(10), d(9), d(10), d(9)); background = rr(N.SURFACE, d(10))
+                        setOnClickListener { finish() }
+                    })
+                }, LinearLayout.LayoutParams(-1, d(54)))
+                addView(View(context).apply { setBackgroundColor(N.HAIR) }, LinearLayout.LayoutParams(-1, d(1)))
+                addView(ScrollView(context).apply { isFillViewport = true; isVerticalScrollBarEnabled = false; addView(mobileBody) },
+                    LinearLayout.LayoutParams(-1, 0, 1f))
+            })
+            update()
+            return
+        }
+
         setContentView(FrameLayout(this).apply {
             setBackgroundColor(N.BG); noClip()
             addView(View(context).apply { setBackgroundColor(N.SURFACE2) }, FrameLayout.LayoutParams(px(640), -1, Gravity.END))
