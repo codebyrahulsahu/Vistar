@@ -11,6 +11,11 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 
+@Suppress("DEPRECATION")
+private fun View.startLegacyDrag(clip: android.content.ClipData, shadow: View.DragShadowBuilder) {
+    startDrag(clip, shadow, this, 0)
+}
+
 internal val Context.portraitMode get() = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
 internal fun Context.mobileDp(value: Int) = (value * resources.displayMetrics.density + .5f).toInt()
 internal fun Context.mobileText(value: String, size: Int, color: Int = N.TEXT, bold: Boolean = false) = TextView(this).apply {
@@ -66,7 +71,7 @@ internal fun Activity.mobileNav(current: Class<*>, refresh: (() -> Unit)? = null
             setOnLongClickListener {
                 val clip = android.content.ClipData.newPlainText("nav-item", label)
                 val shadow = View.DragShadowBuilder(this)
-                if (android.os.Build.VERSION.SDK_INT >= 24) startDragAndDrop(clip, shadow, this, 0) else { @Suppress("DEPRECATION") startDrag(clip, shadow, this, 0) }
+                if (android.os.Build.VERSION.SDK_INT >= 24) startDragAndDrop(clip, shadow, this, 0) else startLegacyDrag(clip, shadow)
                 true
             }
             setPadding(mobileDp(8), mobileDp(3), mobileDp(8), mobileDp(3))
