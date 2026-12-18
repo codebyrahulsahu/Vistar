@@ -94,11 +94,6 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
                 addView(categoryList, LinearLayout.LayoutParams(-1, 0, 1f))
             }, LinearLayout.LayoutParams(0, -1, 0.95f))
             channelList.layoutManager = LinearLayoutManager(context); channelList.adapter = channelAdapter; channelList.itemAnimator = null
-            channelList.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-                override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
-                    if (newState != RecyclerView.SCROLL_STATE_IDLE) previewJob?.cancel()
-                }
-            })
             addView(channelList, LinearLayout.LayoutParams(0, -1, 1.55f).apply { marginStart = dp(3) })
             addView(ScrollView(context).apply {
                 isVerticalScrollBarEnabled = false
