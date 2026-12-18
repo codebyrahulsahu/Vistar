@@ -159,8 +159,11 @@ class SearchActivity : Activity(), RemoteText {
                 addView(label(Catalog.label(c), 13).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
                 addView(label(if (c.url.isNotEmpty()) Free.catName(c.lang) else GENRES[c.cat] ?: langName(c.lang), 11, N.MUTED).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(7); marginEnd = dp(3) })
-            row.addView(icon(R.drawable.ic_right, 14, N.MUTED), LinearLayout.LayoutParams(dp(13), dp(13)))
-            row.isFocusable = true; row.setOnClickListener { open(c) }; row.setOnLongClickListener { Catalog.toggleFav(c.id); update(); true }
+            row.addView(label("Watch", 11, Color.WHITE).apply { gravity = Gravity.CENTER; background = rr(N.ACCENT, dp(7)); setPadding(dp(8), dp(6), dp(8), dp(6)) }, LinearLayout.LayoutParams(-2, -2))
+                .setOnClickListener { open(c) }
+            row.isFocusable = true
+            row.installChannelRowGestures(onPreview = { row.background = rr(N.SEL, dp(13), N.CYAN, dp(1)) }, onWatch = { open(c) })
+            row.setOnLongClickListener { Catalog.toggleFav(c.id); update(); true }
         }
     }
 
