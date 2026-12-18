@@ -349,7 +349,8 @@ class LogoTile(private val ctx: Context, private val w: Int = 260, private val h
 /** Horizontal strip adapter for either card kind. Keeps Left/Right inside the row even while a key is held. */
 class StripAdapter(
     private val ctx: Context, private val tiles: Boolean,
-    private val onClick: (Channel) -> Unit, private val onLong: (Channel) -> Unit, private val mobileHome: Boolean = false
+    private val onClick: (Channel) -> Unit, private val onLong: (Channel) -> Unit, private val mobileHome: Boolean = false,
+    private val onPreview: (Channel) -> Unit = {}
 ) : RecyclerView.Adapter<StripAdapter.VH>() {
     class VH(val v: View, val bind: (Channel) -> Unit) : RecyclerView.ViewHolder(v)
     var items: List<Channel> = emptyList(); private set
@@ -358,8 +359,27 @@ class StripAdapter(
     override fun getItemCount() = items.size
 
     override fun onCreateViewHolder(parent: ViewGroup, t: Int): VH =
-        if (mobileHome) mobileTile() else if (tiles) LogoTile(ctx).let { VH(it.view) { ch -> it.bind(ch) } }
-        else LiveCard(ctx, ctx.px(400), ctx.px(225)).let { VH(it.view) { ch -> it.bind(ch) } }
+        if (mobileHome) mobileTile() else if (tiles) {
+            val tile = LogoTile(ctx)
+            val wrapper = FrameLayout(ctx).apply {
+                addView(tile.view, FrameLayout.LayoutParams(-1, -1))
+                addView(ctx.txt("Watch", 16, Color.WHITE, 600).apply {
+                    tag = "channel-watch"; gravity = Gravity.CENTER; background = rr(N.ACCENT, ctx.px(10))
+                    setPadding(ctx.px(12), ctx.px(7), ctx.px(12), ctx.px(7))
+                }, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, ctx.px(10), ctx.px(10)) })
+            }
+            VH(wrapper) { ch -> tile.bind(ch) }
+        } else {
+            val card = LiveCard(ctx, ctx.px(400), ctx.px(225))
+            val wrapper = FrameLayout(ctx).apply {
+                addView(card.view, FrameLayout.LayoutParams(-1, -1))
+                addView(ctx.txt("Watch", 16, Color.WHITE, 600).apply {
+                    tag = "channel-watch"; gravity = Gravity.CENTER; background = rr(N.ACCENT, ctx.px(10))
+                    setPadding(ctx.px(12), ctx.px(7), ctx.px(12), ctx.px(7))
+                }, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, ctx.px(10), ctx.px(10)) })
+            }
+            VH(wrapper) { ch -> card.bind(ch) }
+        }
 
     private fun mobileTile(): VH {
         val w = ctx.mobileDp(if (tiles) 106 else 136)
@@ -374,6 +394,10 @@ class StripAdapter(
                 addView(pin, FrameLayout.LayoutParams(ctx.mobileDp(22), ctx.mobileDp(22), Gravity.TOP or Gravity.END))
             }, LinearLayout.LayoutParams(-1, ctx.mobileDp(60)))
             addView(name, LinearLayout.LayoutParams(-1, -2))
+            addView(ctx.mobileText("Watch", 10, Color.WHITE, true).apply {
+                tag = "channel-watch"; gravity = Gravity.CENTER; background = rr(N.ACCENT, ctx.mobileDp(7))
+                setPadding(ctx.mobileDp(8), ctx.mobileDp(5), ctx.mobileDp(8), ctx.mobileDp(5))
+            }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = ctx.mobileDp(4) })
             layoutParams = RecyclerView.LayoutParams(w, -2).apply { marginEnd = ctx.mobileDp(6) }
         }
         return VH(box) { c -> name.text = Catalog.label(c); logo.bind(c); pin.visibility = if (Catalog.isFav(c.id)) View.VISIBLE else View.GONE }
@@ -381,7 +405,8 @@ class StripAdapter(
 
     override fun onBindViewHolder(h: VH, p: Int) {
         val ch = items[p]; h.bind(ch)
-        h.v.setOnClickListener { onClick(ch) }
+        h.v.findViewWithTag<View>("channel-watch")?.setOnClickListener { onClick(ch) }
+        h.v.installChannelRowGestures(onPreview = { onPreview(ch) }, onWatch = { onClick(ch) })
         h.v.setOnLongClickListener { if (mobileHome) it.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); onLong(ch); true }
         h.v.setOnKeyListener { view, code, ev ->
             if (ev.action != android.view.KeyEvent.ACTION_DOWN) return@setOnKeyListener false
