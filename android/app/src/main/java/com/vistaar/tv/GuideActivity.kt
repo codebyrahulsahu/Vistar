@@ -145,6 +145,66 @@ class GuideActivity : Activity() {
             setItemViewCacheSize(4)
         }
 
+        if (portraitMode) {
+            val d = { v: Int -> mobileDp(v) }
+            val mobileAdapter = MobileRows()
+            list.adapter = mobileAdapter
+            (pTitle as TextView).textSize = 17f
+            pWhen.textSize = 11f
+            pDesc.textSize = 12f
+            (watch as ViewGroup).let { group ->
+                for (i in 0 until group.childCount) (group.getChildAt(i) as? TextView)?.textSize = 13f
+            }
+            val preview = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = rr(N.SURFACE, d(14), N.HAIR, d(1))
+                setPadding(d(10), d(10), d(10), d(10))
+                addView(FrameLayout(context).apply {
+                    clipRound(d(9)); addView(pArt, FrameLayout.LayoutParams(-1, -1)); addView(pp.view, FrameLayout.LayoutParams(-1, -1))
+                }, LinearLayout.LayoutParams(d(112), d(64)))
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(pLive)
+                    addView(pTitle, LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(3) })
+                    addView(pWhen, LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(2) })
+                    addView(pDesc, LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(2) })
+                }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = d(10) })
+            }
+            val dayControls = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(mobileText("‹", 23, N.TEXT, true).apply {
+                    gravity = Gravity.CENTER; background = rr(N.SURFACE, d(10)); setOnClickListener { setDay(day - 1) }
+                }, LinearLayout.LayoutParams(d(42), d(40)))
+                addView(dayLabel, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = d(8); marginEnd = d(8) })
+                dayLabel.textSize = 13f; dayLabel.gravity = Gravity.CENTER
+                addView(mobileText("Today", 12, N.TEXT, true).apply {
+                    gravity = Gravity.CENTER; background = rr(N.SURFACE, d(10)); setPadding(d(10), d(10), d(10), d(10))
+                    setOnClickListener { setDay(0, jump = true) }
+                })
+                addView(mobileText("›", 23, N.TEXT, true).apply {
+                    gravity = Gravity.CENTER; background = rr(N.SURFACE, d(10)); setOnClickListener { setDay(day + 1) }
+                }, LinearLayout.LayoutParams(d(42), d(40)).apply { marginStart = d(6) })
+            }
+            val mobileRoot = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setBackgroundColor(N.BG)
+                addView(mobileNav(GuideActivity::class.java), LinearLayout.LayoutParams(-1, -2))
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(d(12), d(10), d(12), d(8))
+                    addView(mobileText("TV Guide", 20, N.TEXT, true))
+                    addView(preview, LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(9) })
+                    addView(watch, LinearLayout.LayoutParams(-1, d(42)).apply { topMargin = d(8) })
+                    addView(dayControls, LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(10) })
+                })
+                addView(list, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = d(4) })
+            }
+            setContentView(mobileRoot)
+            paintTimeBar()
+            showSel(null, null)
+            return
+        }
+
         setContentView(FrameLayout(this).apply {
             setBackgroundColor(N.BG); noClip()
             addView(panel, FrameLayout.LayoutParams(-1, px(210)).apply { setMargins(px(96), px(150), px(96), 0) })
@@ -366,6 +426,80 @@ class GuideActivity : Activity() {
                 }
             }
         }
+    }
+
+    private inner class MobileRows : RecyclerView.Adapter<MobileRows.Holder>() {
+        inner class Holder(val root: LinearLayout, val logo: LogoBox, val number: TextView,
+            val name: TextView, val programmes: LinearLayout) : RecyclerView.ViewHolder(root) {
+            var boundId: Long = -1L
+        }
+        override fun getItemCount() = channels.size
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
+            val d = { v: Int -> mobileDp(v) }
+            val logo = LogoBox(this@GuideActivity, 36, 10)
+            val number = mobileText("", 10, N.MUTED, true)
+            val name = mobileText("", 14, N.TEXT, true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+            val programmes = LinearLayout(this@GuideActivity).apply { orientation = LinearLayout.VERTICAL }
+            val root = LinearLayout(this@GuideActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                background = rr(N.SURFACE2, d(12), N.HAIR, d(1))
+                setPadding(d(10), d(9), d(10), d(9))
+                addView(LinearLayout(context).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(logo, LinearLayout.LayoutParams(d(36), d(36)))
+                    addView(LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        addView(number); addView(name)
+                    }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = d(9) })
+                    addView(mobileBadge())
+                })
+                addView(programmes, LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(7) })
+            }
+            return Holder(root, logo, number, name, programmes)
+        }
+        override fun onBindViewHolder(holder: Holder, position: Int) {
+            val ch = channels[position]
+            val dayForRow = day
+            holder.boundId = ch.id
+            holder.logo.bind(ch); holder.number.text = Catalog.numberOf(ch.id).toString()
+            holder.name.text = Catalog.label(ch)
+            holder.programmes.removeAllViews()
+            Epg.load(ch.id, dayForRow) { entries ->
+                if (holder.boundId != ch.id || day != dayForRow) return@load
+                holder.programmes.removeAllViews()
+                val now = System.currentTimeMillis()
+                val shown = entries.filter { it.end > now || dayForRow != 0 }.take(8)
+                if (shown.isEmpty()) {
+                    holder.programmes.addView(mobileText("No schedule available", 12, N.MUTED).apply {
+                        setPadding(mobileDp(4), mobileDp(8), mobileDp(4), mobileDp(8))
+                    })
+                } else shown.forEach { p ->
+                    val airing = now in p.start until p.end
+                    val past = p.end <= now
+                    val action = blockAction(p, airing, past)
+                    holder.programmes.addView(LinearLayout(this@GuideActivity).apply {
+                        gravity = Gravity.CENTER_VERTICAL
+                        background = rr(if (airing) 0xFF20242C.toInt() else N.SURFACE, mobileDp(8))
+                        setPadding(mobileDp(9), mobileDp(8), mobileDp(9), mobileDp(8))
+                        addView(mobileText(SimpleDateFormat("h:mm a", Locale.getDefault()).format(p.start), 11,
+                            if (past) N.DIM else N.ACCENT, true), LinearLayout.LayoutParams(mobileDp(66), -2))
+                        addView(mobileText(p.title, 12, if (past) N.DIM else N.TEXT, airing).apply {
+                            maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+                        }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = mobileDp(6) })
+                        setOnClickListener {
+                            showSel(ch, p)
+                            when (action) {
+                                BlockAction.LIVE -> play(ch)
+                                BlockAction.CATCHUP -> playCatchup(ch, p)
+                                BlockAction.UNAVAILABLE -> Toast.makeText(this@GuideActivity, "Catch-up isn't available for this programme", Toast.LENGTH_SHORT).show()
+                                BlockAction.SELECT -> Unit
+                            }
+                        }
+                    }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = mobileDp(5) })
+                }
+            }
+        }
+        override fun onViewRecycled(holder: Holder) { holder.boundId = -1L; holder.programmes.removeAllViews() }
     }
 
     private inner class Rows : RecyclerView.Adapter<RowHolder>() {
