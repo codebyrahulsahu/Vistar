@@ -13,7 +13,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import java.util.concurrent.Executors
 
 /**
- * Muted, low-resolution live picture for the preview panel. Starts after the focus has rested on a channel for a moment,
+ * Low-resolution live picture for the preview panel. Audio follows the explicit user mute choice. Starts after the focus has rested on a channel for a moment,
  * stays invisible until the first frame, and falls back to the artwork on any error. Release it in onPause: many TVs have one decoder.
  */
 class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, private val maxHeight: Int = 480, private val releaseOnError: Boolean = false) {
@@ -22,8 +22,7 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
     private val ui = Handler(Looper.getMainLooper())
     private val pool = Executors.newSingleThreadExecutor()
     private var player: ExoPlayer? = SharedPlayback.get(a)
-    private var muted = SharedPlayback.mutedByUser
-    fun setMuted(value: Boolean) { muted = value; SharedPlayback.setMutedByUser(muted, player) }
+    fun setMuted(value: Boolean) { SharedPlayback.setMutedByUser(value, player) }
     @Volatile private var gen = 0
     private var wait: Runnable? = null
     private var current: Channel? = null
