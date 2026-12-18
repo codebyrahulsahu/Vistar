@@ -132,7 +132,8 @@ class HomeActivity : Activity() {
         // ---- rows
         fun section(tiles: Boolean): Section {
             lateinit var sec: Section
-            val adapter = StripAdapter(this, tiles, { play(it, sec) }, { Catalog.toggleFav(it.id); refreshRows(true) }, mobileHome = phone)
+            val adapter = StripAdapter(this, tiles, { play(it, sec) }, { Catalog.toggleFav(it.id); refreshRows(true) }, mobileHome = phone,
+                onPreview = { ch -> heroCh = ch; bindHero(ch) })
             val title = if (phone) mobileText("", 15, bold = true) else txt("", 30, N.TEXT, 600)
             val stripView = strip(adapter, if (tiles) 250 else 262)
             val seeAll = if (phone && tiles) mobileText("See All", 12, N.TEXT2, true).apply {
