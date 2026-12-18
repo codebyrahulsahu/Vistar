@@ -33,7 +33,7 @@ internal fun Context.dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 internal val MEDIUM: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
 internal val LIGHT: Typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
 
-/** Solid YouTube-style dark sheets; focused controls keep a crisp high-contrast rim. */
+/** Navy glass sheets; focused controls use the electric blue-cyan palette. */
 internal fun Context.glass(radiusDp: Int, dark: Boolean = false) = StateListDrawable().apply {
     fun shape(top: Int, bottom: Int, stroke: Int, widthDp: Int) =
         GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, bottom)).apply {
