@@ -344,25 +344,15 @@ class LiveTvActivity : Activity() {
                     addView(bar, LinearLayout.LayoutParams(px(220), px(4)).apply { topMargin = px(8) })
                 }, LinearLayout.LayoutParams(0, -2, 1f))
                 addView(liveBadge())
+                addView(txt("Watch", 18, Color.WHITE, 600).apply {
+                    gravity = Gravity.CENTER; background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(N.ACCENT, N.CYAN)).apply { cornerRadius = px(12).toFloat() }
+                    setPadding(px(18), px(10), px(18), px(10)); isFocusable = true
+                }, LinearLayout.LayoutParams(-2, px(52)).apply { marginStart = px(16) })
             }
-            val refs = arrayOf<Any?>(num, logo, name, prog, bar, star, null) // [6] = channel currently bound
+            val refs = arrayOf<Any?>(num, logo, name, prog, bar, star, null, row.getChildAt(row.childCount - 1)) // [6] = channel; [7] = Watch
             row.tag = refs
             val skin = row.onFocusChangeListener
             row.setOnFocusChangeListener { x, f -> skin.onFocusChange(x, f); if (f) (refs[6] as? Channel)?.let { preview(it) } }
-            // Keep remote/keyboard click and long-click behavior intact; only touch taps
-            // select first and open the player on the second tap.
-            val taps = GestureDetector(c, object : GestureDetector.SimpleOnGestureListener() {
-                override fun onDown(e: MotionEvent): Boolean = true
-                override fun onSingleTapUp(e: MotionEvent): Boolean {
-                    row.requestFocus(); (refs[6] as? Channel)?.let { preview(it) }; return true
-                }
-                override fun onDoubleTap(e: MotionEvent): Boolean {
-                    (refs[6] as? Channel)?.let { play(it) }; return true
-                }
-                override fun onLongPress(e: MotionEvent) { row.performLongClick() }
-            })
-            @Suppress("ClickableViewAccessibility")
-            row.setOnTouchListener { _, event -> taps.onTouchEvent(event) }
             return object : RecyclerView.ViewHolder(row) {}
         }
 
@@ -377,7 +367,8 @@ class LiveTvActivity : Activity() {
                 if (h.bindingAdapterPosition != p || channels.getOrNull(p)?.id != ch.id) return@load
                 Epg.now(list)?.let { pr -> (v[3] as TextView).text = pr.title; (v[4] as Bar).progress = (System.currentTimeMillis() - pr.start).toFloat() / (pr.end - pr.start).coerceAtLeast(1) }
             }
-            row.setOnClickListener { play(ch) }
+            row.setOnClickListener { preview(ch) }
+            (v[7] as View).setOnClickListener { play(ch) }
             row.setOnLongClickListener { Catalog.toggleFav(ch.id); notifyItemChanged(p); true }
             row.setOnKeyListener { _, code, e -> chKey(code, e, h.bindingAdapterPosition) }
         }
