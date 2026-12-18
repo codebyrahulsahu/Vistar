@@ -367,7 +367,7 @@ class LiveTvActivity : Activity() {
                 if (h.bindingAdapterPosition != p || channels.getOrNull(p)?.id != ch.id) return@load
                 Epg.now(list)?.let { pr -> (v[3] as TextView).text = pr.title; (v[4] as Bar).progress = (System.currentTimeMillis() - pr.start).toFloat() / (pr.end - pr.start).coerceAtLeast(1) }
             }
-            row.setOnClickListener { preview(ch) }
+            row.installChannelRowGestures(onPreview = { preview(ch) }, onWatch = { play(ch) })
             (v[7] as View).setOnClickListener { play(ch) }
             row.setOnLongClickListener { Catalog.toggleFav(ch.id); notifyItemChanged(p); true }
             row.setOnKeyListener { _, code, e -> chKey(code, e, h.bindingAdapterPosition) }
