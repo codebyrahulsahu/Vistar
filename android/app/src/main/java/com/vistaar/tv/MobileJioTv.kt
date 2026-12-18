@@ -33,7 +33,7 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val livePreview = PreviewPlayer(activity, releaseOnError = true)
     private var previewChannelId: Long? = null
-    private var previewMuted = SharedPlayback.mutedByUser
+    private var previewMuted = SharedPlayback.previewMuted
     private var active = false
     private var foreground = false
     private val signIn = LinearLayout(activity).apply {
@@ -116,7 +116,7 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
                 setPadding(dp(6), dp(6), dp(6), dp(6)); background = rr(0xAA16191F.toInt(), dp(14))
                 alpha = if (previewMuted) .65f else 1f; contentDescription = if (previewMuted) "Unmute preview" else "Mute preview"
                 setOnClickListener {
-                    previewMuted = !SharedPlayback.mutedByUser; livePreview.setMuted(previewMuted)
+                    previewMuted = !previewMuted; livePreview.setMuted(previewMuted)
                     alpha = if (previewMuted) .65f else 1f
                     contentDescription = if (previewMuted) "Unmute preview" else "Mute preview"
                     setImageResource(if (previewMuted) R.drawable.ic_preview_muted else R.drawable.ic_audio)
