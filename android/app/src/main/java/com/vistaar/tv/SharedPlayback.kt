@@ -16,10 +16,20 @@ object SharedPlayback {
     /** Only an explicit user mute action changes this value; surfaces and channel changes never do. */
     @Volatile var mutedByUser: Boolean = false
         private set
+    @Volatile private var mutePreferenceLoaded = false
+
+    @Synchronized
+    private fun loadMutePreference() {
+        if (mutePreferenceLoaded) return
+        mutedByUser = Store.prefs.getBoolean("mutedByUser", false)
+        mutePreferenceLoaded = true
+    }
 
     @Synchronized
     fun setMutedByUser(muted: Boolean, player: ExoPlayer? = instance) {
         mutedByUser = muted
+        mutePreferenceLoaded = true
+        Store.prefs.edit().putBoolean("mutedByUser", muted).apply()
         player?.volume = if (muted) 0f else 1f
     }
 
@@ -36,6 +46,7 @@ object SharedPlayback {
 
     @Synchronized
     fun get(context: Context): ExoPlayer {
+        loadMutePreference()
         instance?.let { return it }
         return ExoPlayer.Builder(
             context.applicationContext,
