@@ -92,6 +92,9 @@ class PlayerActivity : Activity() {
     private lateinit var centerControls: LinearLayout
     private lateinit var mobileTitle: TextView
     private lateinit var unlockControl: View
+    private lateinit var goLiveControl: LinearLayout
+    private lateinit var seekPulseLeft: TextView
+    private lateinit var seekPulseRight: TextView
     private var controlsLocked = false
     private var touchVisible = true
     private lateinit var numberHud: TextView
@@ -191,7 +194,7 @@ class PlayerActivity : Activity() {
         (Build.VERSION.SDK_INT < 26 || !isInPictureInPictureMode)
     private fun resetMobileAutoHide() {
         ui.removeCallbacks(autoHideMobile)
-        if (canAutoHideMobile()) ui.postDelayed(autoHideMobile, 4_000)
+        if (canAutoHideMobile()) ui.postDelayed(autoHideMobile, 1_800)
     }
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (phone) {
@@ -586,7 +589,7 @@ class PlayerActivity : Activity() {
 
     private fun touchButton(label: String, iconId: Int, action: () -> Unit) = LinearLayout(this).apply {
         gravity = Gravity.CENTER; orientation = LinearLayout.VERTICAL; contentDescription = label
-        focusSkin(dp(16), 0xE52A2D34.toInt(), 1f)
+        focusSkin(dp(16), N.SURFACE2, 1f)
         val image = ImageView(context).apply { setImageResource(iconId); setColorFilter(Color.WHITE) }
         addView(image, LinearLayout.LayoutParams(dp(24), dp(24)))
         addView(touchLabel(label, 11f), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
@@ -598,7 +601,7 @@ class PlayerActivity : Activity() {
         playPauseIcon = playPause.getChildAt(0) as ImageView
         playPauseButton = playPause.getChildAt(1) as TextView
         liveBadgeMobile = touchLabel("●  LIVE", 14f).apply { setPadding(dp(6), 0, dp(10), 0) }
-        fun glass(radius: Int = 18) = rr(0x650E1014, dp(radius), 0x55FFFFFF, dp(1))
+        fun glass(radius: Int = 18) = rr(N.SURFACE, dp(radius), 0x33FFFFFF, dp(1))
         fun headerIcon(res: Int, desc: String, run: (View) -> Unit) = ImageView(this).apply {
             setImageResource(res); setColorFilter(Color.WHITE); val pad = dp(10); setPadding(pad, pad, pad, pad)
             contentDescription = desc; background = glass(16); isFocusable = true; setOnClickListener { run(it) }
@@ -648,10 +651,20 @@ class PlayerActivity : Activity() {
             gravity = Gravity.CENTER; background = glass(14); visibility = View.GONE
             setOnClickListener { controlsLocked = false; showMobileControls(true) }
         }
-        val goLive = touchButton("Go Live", R.drawable.ic_live) { if (replay != null) tune(index) else if (player.isCurrentMediaItemLive) player.seekToDefaultPosition() }
+        goLiveControl = LinearLayout(this).apply {
+            gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL
+            background = rr(N.ACCENT, dp(18)); setPadding(dp(11), dp(8), dp(11), dp(8))
+            addView(icon(R.drawable.ic_live, 16, Color.WHITE), LinearLayout.LayoutParams(dp(16), dp(16)))
+            addView(mobileText("Go Live", 12, Color.WHITE, true), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(5) })
+            contentDescription = "Go Live"
+            setOnClickListener { if (replay != null) tune(index) else if (player.isCurrentMediaItemLive) player.seekToDefaultPosition() }
+        }
         if (Build.VERSION.SDK_INT >= 29) {
             recordCard = touchButton("Record", R.drawable.ic_record) { toggleRecording() }.also {
-                (it.getChildAt(0) as ImageView).setColorFilter(N.LIVE)
+                (it.getChildAt(0) as ImageView).setColorFilter(N.ACCENT)
+                it.getChildAt(1).visibility = View.GONE
+                it.background = glass(16)
+                mobileHeader.addView(it, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginStart = dp(5) })
             }
         }
         val fit = touchButton("Fit / Zoom", R.drawable.ic_aspect) { cycleAspect() }
@@ -671,17 +684,15 @@ class PlayerActivity : Activity() {
             touchControls.background = if (portrait) null else glass(22)
             touchControls.removeAllViews()
             fun addAction(card: LinearLayout, width: Int, iconOnly: Boolean = false, gap: Int = 4) {
-                card.background = if (portrait) rr(0xE52A2D34.toInt(), dp(if (iconOnly) 12 else 20)) else glass(16)
+                card.background = if (portrait) rr(N.SURFACE2, dp(if (iconOnly) 12 else 20)) else glass(16)
                 card.getChildAt(1).visibility = if (iconOnly) View.GONE else View.VISIBLE
                 touchControls.addView(card, LinearLayout.LayoutParams(dp(width), dp(if (portrait) 44 else 60)).apply { marginEnd = dp(gap) })
             }
-            if (!portrait) addAction(lock, 60)
-            addAction(goLive, 60)
-            recordCard?.let { addAction(it, 60) }
+            addAction(lock, 44, iconOnly = true)
             touchControls.addView(audioShortcut, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(4) })
             touchControls.addView(numberPadToggle, LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(4) })
             touchControls.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-            addAction(fullscreen, if (portrait) 44 else 72, iconOnly = portrait, gap = if (portrait) 0 else 4)
+            addAction(fullscreen, 44, iconOnly = true, gap = 0)
             if (!portrait) addAction(fit, 72, gap = 0)
         }
         updateTouchControls()
@@ -708,12 +719,24 @@ class PlayerActivity : Activity() {
             }
         }.apply {
             addView(pv, FrameLayout.LayoutParams(-1, -1))
+            fun pulse(label: String) = mobileText(label, 13, Color.WHITE, true).apply {
+                gravity = Gravity.CENTER; visibility = View.GONE; alpha = 0f
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(0xCC000000.toInt()); setStroke(dp(2), 0xCCFFFFFF.toInt())
+                }
+                elevation = dp(12).toFloat()
+            }
+            seekPulseLeft = pulse("−10s")
+            seekPulseRight = pulse("+10s")
+            addView(seekPulseLeft, FrameLayout.LayoutParams(dp(70), dp(70), Gravity.CENTER_VERTICAL or Gravity.START).apply { marginStart = dp(36) })
+            addView(seekPulseRight, FrameLayout.LayoutParams(dp(70), dp(70), Gravity.CENTER_VERTICAL or Gravity.END).apply { marginEnd = dp(36) })
             bufferingOverlay = SignalBufferingOverlay(context)
             addView(bufferingOverlay, FrameLayout.LayoutParams(-1, -1))
             slowStreamPill = mobileText("Slow stream — Next try karein →", 12, Color.WHITE, true).apply {
                 gravity = Gravity.CENTER; visibility = View.GONE
                 setPadding(dp(12), dp(7), dp(12), dp(7))
-                background = rr(0xD91B1F27.toInt(), dp(18), 0x33FFFFFF, dp(1))
+                background = rr(N.SURFACE2, dp(18), N.HAIR, dp(1))
                 setOnClickListener {
                     val next = nextSameCategory()
                     if (next != null) { ++gen; hideBuffering(true); retries = 0; tune(next) }
@@ -749,7 +772,10 @@ class PlayerActivity : Activity() {
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(16), dp(16), dp(20))
                 addView(LinearLayout(context).apply {
-                    gravity = Gravity.CENTER_VERTICAL; addView(detailTitle, LinearLayout.LayoutParams(0, -2, 1f)); addView(mobileBadge())
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(detailTitle, LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(mobileBadge(), LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
+                    addView(goLiveControl, LinearLayout.LayoutParams(-2, dp(36)))
                 })
                 addView(detailMeta, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) })
                 addView(detailEpgRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) })
@@ -1047,6 +1073,19 @@ class PlayerActivity : Activity() {
         if (PlayerRecordingService.active) startService(Intent(this, PlayerRecordingService::class.java).setAction(PlayerRecordingService.STOP))
     }
 
+    private fun showSeekPulse(delta: Long) {
+        if (!::seekPulseLeft.isInitialized || !::seekPulseRight.isInitialized) return
+        val pulse = if (delta < 0) seekPulseLeft else seekPulseRight
+        pulse.animate().cancel()
+        pulse.text = if (delta < 0) "−10s" else "+10s"
+        pulse.visibility = View.VISIBLE; pulse.alpha = 1f; pulse.scaleX = .78f; pulse.scaleY = .78f
+        pulse.animate().scaleX(1.08f).scaleY(1.08f).setDuration(150).withEndAction {
+            pulse.animate().alpha(0f).setStartDelay(550).setDuration(250).withEndAction {
+                pulse.visibility = View.GONE; pulse.alpha = 1f; pulse.scaleX = 1f; pulse.scaleY = 1f
+            }.start()
+        }.start()
+    }
+
     private fun seekBy(delta: Long) {
         val target = seekTarget(player.currentPosition, player.duration, delta, player.isCurrentMediaItemSeekable)
         if (target == null) android.widget.Toast.makeText(this, "This stream does not support seeking.", android.widget.Toast.LENGTH_SHORT).show()
@@ -1318,7 +1357,8 @@ class PlayerActivity : Activity() {
                     !controlsLocked && !panelOpen && !errorShown &&
                     (Build.VERSION.SDK_INT < 26 || !isInPictureInPictureMode)) {
                     videoDoubleTapSeekDelta(firstTapX, e.x, pv.width)?.let { delta ->
-                        if (player.isCurrentMediaItemSeekable) seekBy(delta)
+                        showSeekPulse(delta)
+                        seekBy(delta)
                     }
                 }
                 return true

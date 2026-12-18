@@ -268,7 +268,7 @@ class LoginActivity : Activity() {
     private fun buildDone(): View {
         doneSub = loginText("", 24, N.MUTED)
         startBtn = FrameLayout(this).apply {
-            focusSkin(loginSize(16), N.TEXT, 1.06f); setOnClickListener { openHome() }
+            focusSkin(loginSize(16), N.TEXT, 1.06f); setOnClickListener { if (adding) { setResult(Activity.RESULT_OK); finish() } else openHome() }
             addView(loginText("Start watching", 26, N.INK, 600), FrameLayout.LayoutParams(-2, -2, Gravity.CENTER)); setPadding(loginSize(48), 0, loginSize(48), 0)
         }
         doneBlock = LinearLayout(this).apply {
