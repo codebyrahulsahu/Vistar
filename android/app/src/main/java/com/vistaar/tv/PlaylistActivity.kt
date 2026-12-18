@@ -69,6 +69,7 @@ class PlaylistActivity : Activity(), RemoteText {
             urlText.textSize = 15f
             urlText.maxLines = 3
             status.textSize = 13f
+            (urlText.parent as? android.view.ViewGroup)?.removeView(urlText)
             val mobileBox = LinearLayout(this).apply {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(d(12), d(10), d(12), d(10))
