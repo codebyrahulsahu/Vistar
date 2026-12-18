@@ -3,6 +3,9 @@ package com.vistaar.tv
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.ComponentName
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
@@ -20,6 +23,16 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import android.view.ViewGroup
+import androidx.core.content.ContextCompat
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionToken
+import androidx.media3.ui.PlayerView
+import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collect
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -37,6 +50,28 @@ class MobileShellActivity : Activity() {
     private var signIn: JioSignInPanel? = null
     private var active = false
     private var guideInitiallyEmpty = false
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var guideJob: Job? = null
+    private var guideObserveJob: Job? = null
+    private var observedDay = -1
+    private val remoteFetched = mutableSetOf<Long>()
+    private var guideGeneration = 0
+    private var guideResultsView: LinearLayout? = null
+    private var guidePlayer: PlayerView? = null
+    private var controllerFuture: ListenableFuture<MediaController>? = null
+    private var controller: MediaController? = null
+    private var selectedChannel: Channel? = null
+    private var guideChannelText: TextView? = null
+    private var guideShowText: TextView? = null
+    private var guidePlayButton: TextView? = null
+    private var guideMuteButton: TextView? = null
+    private var muted = true
+    private val schedules = mutableMapOf<Long, List<Program>>()
+    private var syncRequested = false
+    private var landscape = false
+    private lateinit var root: LinearLayout
+    private lateinit var header: View
+    private var pendingPlayId: Long? = null
     private val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
     private fun d(v: Int) = mobileDp(v)
     private fun label(s: String, size: Int, color: Int = white, bold: Boolean = false) = TextView(this).apply {
@@ -64,8 +99,9 @@ class MobileShellActivity : Activity() {
         super.onCreate(state); Store.init(this); window.statusBarColor = bg; window.navigationBarColor = bg
         tab = state?.getInt("tab") ?: 0; language = state?.getString("language") ?: "All"
         tvFilter = state?.getString("tvFilter") ?: "Free TV"; day = state?.getInt("day") ?: 0
-        content = FrameLayout(this); nav = row()
-        setContentView(column().apply { setBackgroundColor(bg); addView(topBar(), lp(h = 64)); addView(content, LinearLayout.LayoutParams(-1, 0, 1f)); addView(nav, lp(h = 68)) })
+        content = FrameLayout(this); nav = row(); header = topBar()
+        root = column().apply { setBackgroundColor(bg); addView(header, lp(h = 64)); addView(content, LinearLayout.LayoutParams(-1, 0, 1f)); addView(nav, lp(h = 68)) }
+        setContentView(root); landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         render()
     }
     override fun onResume() {
@@ -73,8 +109,18 @@ class MobileShellActivity : Activity() {
         Catalog.onChange = { if (active && (tab == 0 || (tab == 3 && Catalog.playableChannels().isNotEmpty() && guideInitiallyEmpty))) render() }
         Catalog.start(false); render()
     }
-    override fun onPause() { active = false; Catalog.onChange = null; super.onPause() }
-    override fun onDestroy() { signIn?.close(); super.onDestroy() }
+    override fun onPause() { active = false; Catalog.onChange = null; controller?.pause(); super.onPause() }
+    override fun onDestroy() {
+        guideJob?.cancel(); guideObserveJob?.cancel(); scope.cancel(); signIn?.close()
+        guidePlayer?.player = null
+        controllerFuture?.let { MediaController.releaseFuture(it) }; controller = null
+        super.onDestroy()
+    }
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        landscape = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
+        render()
+    }
     override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putInt("tab", tab); out.putString("language", language); out.putString("tvFilter", tvFilter); out.putInt("day", day) }
     private fun iconButton(res: Int, desc: String, action: () -> Unit) = FrameLayout(this).apply {
         background = box(); contentDescription = desc
@@ -95,19 +141,25 @@ class MobileShellActivity : Activity() {
                 gravity = Gravity.CENTER; addView(label(listOf("⌂", "▣", "▱", "▤", "•••")[i], 23, if (on) blue else muted, true).apply { gravity = Gravity.CENTER }, lp(h = 27))
                 addView(label(name, 10, if (on) pale else muted, on).apply { gravity = Gravity.CENTER }, lp(h = 16))
                 addView(View(context).apply { background = rr(if (on) blue else Color.TRANSPARENT, d(2)) }, lp(18, 3, 3))
-                contentDescription = name; setOnClickListener { if (tab != i) { tab = i; visibleGuide = 8; visibleChannels = 30; render() } }
+                contentDescription = name; setOnClickListener { if (tab != i) { if (tab == 3) stopGuide(); tab = i; visibleGuide = 8; visibleChannels = 30; render() } }
             }, LinearLayout.LayoutParams(0, -1, 1f))
         }
     }
     private fun render() {
+        (guidePlayer?.parent as? ViewGroup)?.removeView(guidePlayer)
         renderNav(); content.removeAllViews(); signIn?.close(); signIn = null
+        val fullscreen = tab == 3 && landscape && selectedChannel != null
+        header.visibility = if (fullscreen) View.GONE else View.VISIBLE
+        nav.visibility = if (fullscreen) View.GONE else View.VISIBLE
+        if (fullscreen) { content.addView(guidePreview(true), FrameLayout.LayoutParams(-1, -1)); return }
         if (tab == 1 && !Store.loggedIn) {
             signIn = JioSignInPanel(this) { Catalog.start(true); render() }
             content.addView(signIn!!.view, FrameLayout.LayoutParams(-1, -1)); return
         }
-        val body = column().apply { pad(this, 20, 16, 20, 28) }
+        val body = column().apply { pad(this, 20, 16, 20, if (tab == 3) 0 else 28) }
         when (tab) { 0 -> home(body); 1 -> jio(body); 2 -> tv(body); 3 -> guide(body); else -> more(body) }
-        content.addView(ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(body) }, FrameLayout.LayoutParams(-1, -1))
+        if (tab == 3) content.addView(body, FrameLayout.LayoutParams(-1, -1))
+        else content.addView(ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(body) }, FrameLayout.LayoutParams(-1, -1))
     }
     private fun heading(body: LinearLayout, eye: String, title: String, subtitle: String) {
         body.addView(column().apply { addView(eyebrow(eye)); addView(label(title, 29, white, true), lp(top = 6)); addView(label(subtitle, 13, muted), lp(top = 5)) })
@@ -187,25 +239,103 @@ class MobileShellActivity : Activity() {
         }
         append()
     }
+    private fun guideChannels(): List<Channel> {
+        val available = Catalog.playableChannels()
+        return if (available.isNotEmpty()) available else Catalog.loadSaved().filter { Catalog.visible(it) }
+    }
+    private fun guideNumber(ch: Channel): Int {
+        val number = Catalog.numberOf(ch.id)
+        return if (number > 0) number else guideChannels().indexOfFirst { it.id == ch.id } + 1
+    }
+    private fun ensureController() {
+        if (controllerFuture != null) return
+        val future = MediaController.Builder(this, SessionToken(this, ComponentName(this, GuidePlaybackService::class.java))).buildAsync()
+        controllerFuture = future
+        future.addListener({
+            if (isDestroyed || controllerFuture !== future) return@addListener
+            controller = runCatching { future.get() }.getOrNull()
+            controller?.let { player ->
+                player.volume = if (muted) 0f else 1f
+                guidePlayer?.player = player
+                player.addListener(object : Player.Listener {
+                    override fun onIsPlayingChanged(isPlaying: Boolean) { updateGuideControls() }
+                    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { updateGuideControls() }
+                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                        Toast.makeText(this@MobileShellActivity, "Unable to play this channel", Toast.LENGTH_SHORT).show()
+                    }
+                })
+                pendingPlayId?.let { sendChannel(it) }; pendingPlayId = null; updateGuideControls()
+            }
+        }, ContextCompat.getMainExecutor(this))
+    }
+    private fun sendChannel(id: Long) {
+        val p = controller ?: return
+        p.sendCustomCommand(SessionCommand(GuidePlaybackService.PLAY_CHANNEL, Bundle.EMPTY), Bundle().apply { putLong("id", id) })
+    }
+    private fun selectGuideChannel(ch: Channel) {
+        selectedChannel = ch; pendingPlayId = ch.id; ensureController()
+        if (controller != null) { sendChannel(ch.id); pendingPlayId = null }
+        guideChannelText?.text = Catalog.label(ch); guideShowText?.text = "Live TV"
+        Epg.load(ch.id) { shows -> if (selectedChannel?.id == ch.id) guideShowText?.text = Epg.now(shows)?.title ?: "Live TV" }
+        guideResultsView?.let { guideResults(it) }; updateGuideControls()
+    }
+    private fun stopGuide() {
+        pendingPlayId = null; controller?.sendCustomCommand(SessionCommand(GuidePlaybackService.STOP, Bundle.EMPTY), Bundle.EMPTY)
+        selectedChannel = null; guideJob?.cancel(); guideObserveJob?.cancel(); observedDay = -1; guideGeneration++
+        (guidePlayer?.parent as? ViewGroup)?.removeView(guidePlayer); guidePlayer?.player = null
+    }
+    private fun updateGuideControls() {
+        guidePlayButton?.text = if (controller?.playWhenReady == true) "❚❚" else "▶"
+        guidePlayButton?.contentDescription = if (controller?.playWhenReady == true) "Pause" else "Play"
+        guideMuteButton?.text = if (muted) "Unmute" else "Mute"
+        guideMuteButton?.contentDescription = if (muted) "Unmute" else "Mute"
+    }
+    private fun guidePreview(fullscreen: Boolean): View {
+        val playerView = guidePlayer ?: PlayerView(this).apply { useController = false; setShutterBackgroundColor(Color.BLACK); player = controller }.also { guidePlayer = it }
+        (playerView.parent as? ViewGroup)?.removeView(playerView)
+        playerView.player = controller
+        val frame = FrameLayout(this).apply { background = box(0xff090f19.toInt(), 14); clipToOutline = true }
+        frame.addView(playerView, FrameLayout.LayoutParams(-1, -1))
+        frame.addView(label("●  LIVE", 10, white, true).apply { pad(this, 8, 5, 8, 5); background = rr(red, d(5)) }, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(d(10), d(10), 0, 0) })
+        val overlay = column().apply {
+            pad(this, 12, 9, 12, 9); setBackgroundColor(0xb3080c12.toInt())
+            guideChannelText = label(selectedChannel?.let { Catalog.label(it) } ?: "Select a channel to watch", 13, white, true).also { addView(it) }
+            guideShowText = label(selectedChannel?.let { Epg.cached(it.id)?.let(Epg::now)?.title } ?: "Live TV", 11, muted).also { addView(it, lp(top = 3)) }
+            addView(row().apply {
+                guidePlayButton = label("▶", 16, white, true).apply {
+                    gravity = Gravity.CENTER; contentDescription = "Play"; background = box(); setOnClickListener {
+                        val p = controller
+                        if (selectedChannel == null) Toast.makeText(this@MobileShellActivity, "Select a channel first", Toast.LENGTH_SHORT).show()
+                        else if (p?.playWhenReady == true) p.pause() else p?.play()
+                    }
+                }.also { addView(it, lp(42, 36)) }
+                guideMuteButton = label("Unmute", 12, white, true).apply {
+                    gravity = Gravity.CENTER; background = box(); setOnClickListener { muted = !muted; controller?.volume = if (muted) 0f else 1f; updateGuideControls() }
+                }.also { addView(it, lp(76, 36).apply { marginStart = d(8) }) }
+                addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
+                addView(label(if (fullscreen) "Portrait  ↙" else "Landscape  ↗", 12, white, true).apply {
+                    gravity = Gravity.CENTER; pad(this, 10, 0, 10, 0); background = box(); contentDescription = if (fullscreen) "Return to portrait" else "Rotate to landscape"
+                    setOnClickListener { requestedOrientation = if (fullscreen) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
+                }, lp(h = 36).apply { width = -2 })
+            }, lp(top = 6))
+        }
+        frame.addView(overlay, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM)); updateGuideControls()
+        return frame
+    }
     private fun guide(body: LinearLayout) {
-        guideInitiallyEmpty = Catalog.playableChannels().isEmpty()
+        guideInitiallyEmpty = guideChannels().isEmpty()
         val date = SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(System.currentTimeMillis())
         heading(body, "YOUR CHANNELS, IN REAL TIME", "TV Guide", "$date · Individual channel schedules")
-        if (!Store.loggedIn) {
-            info(body, "Sign in to JioTV to see your channel schedules.")
-            body.addView(label("Sign in to Jio", 13, white, true).apply { pad(this, 14, 12, 14, 12); background = box(blue, 20, blue); setOnClickListener { tab = 1; render() } }, lp(top = 16).apply { width = -2 })
-            return
-        }
-        val results = column()
+        val results = column(); guideResultsView = results
         body.addView(EditText(this).apply {
             hint = "Search shows or channels"; setSingleLine(); textSize = 13f; setTextColor(white); setHintTextColor(muted); background = box(); pad(this, 15, 0, 15, 0)
             setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0); compoundDrawablePadding = d(11); compoundDrawables[0]?.setTint(muted); setText(query)
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { query = s.toString(); visibleGuide = 8; guideResults(results) }
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { query = s.toString(); visibleGuide = 8; guideResults(results); loadGuide() }
                 override fun afterTextChanged(s: Editable?) {}
             })
-        }, lp(h = 48, top = 20))
+        }, lp(h = 44, top = 12))
         body.addView(HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false; addView(row().apply {
                 (0..4).forEach { i ->
@@ -214,40 +344,76 @@ class MobileShellActivity : Activity() {
                     val dateText = SimpleDateFormat("d MMM", Locale.getDefault()).format(calendar.time)
                     addView(column().apply {
                         gravity = Gravity.CENTER; background = box(if (day == i) 0xff142945.toInt() else surface, 12, if (day == i) blue else border)
-                        addView(label(dayName, 11, if (day == i) pale else muted, true)); addView(label(dateText, 13, white, true), lp(top = 6).apply { width = -2 })
-                        setOnClickListener { day = i; visibleGuide = 8; render() }
-                    }, lp(78, 62).apply { marginEnd = d(8) })
+                        addView(label(dayName, 11, if (day == i) pale else muted, true)); addView(label(dateText, 13, white, true), lp(top = 5).apply { width = -2 })
+                        setOnClickListener { day = i; visibleGuide = 8; schedules.clear(); remoteFetched.clear(); syncRequested = false; render() }
+                    }, lp(78, 52).apply { marginEnd = d(8) })
                 }
             })
-        }, lp(top = 14))
-        body.addView(label("${Catalog.playableChannels().size} channels · Schedule shown in local time", 11, muted), lp(top = 20))
-        body.addView(results, lp(top = 13)); guideResults(results)
+        }, lp(top = 10))
+        body.addView(label("${guideChannels().size} channels · Schedule shown in local time", 11, muted), lp(top = 10))
+        body.addView(guidePreview(false), lp(h = 150, top = 10))
+        body.addView(ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(results) }, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = d(10) })
+        observeGuideDay(); guideResults(results); loadGuide()
+    }
+    private fun observeGuideDay() {
+        if (observedDay == day && guideObserveJob?.isActive == true) return
+        observedDay = day; guideObserveJob?.cancel()
+        val start = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, day); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }
+        val end = (start.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 1) }.timeInMillis
+        guideObserveJob = scope.launch {
+            try { XmltvDatabase.get(applicationContext).programmes().observeDay(start.timeInMillis, end).collect { entries ->
+                entries.groupBy { it.channelId }.forEach { (id, list) -> if (id !in remoteFetched) schedules[id] = list.map { Program(0, it.title, "", it.startTimeMs, it.stopTimeMs, it.description) } }
+                if (tab == 3) guideResultsView?.let { guideResults(it) }
+            } } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+        }
+    }
+    private fun loadGuide() {
+        val channels = guideChannels(); val requestedDay = day; val requestedSearch = query.trim()
+        val generation = ++guideGeneration; guideJob?.cancel()
+        guideJob = scope.launch {
+            if (requestedSearch.isNotEmpty()) delay(300)
+            val start = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, requestedDay); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }
+            val end = (start.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 1) }.timeInMillis
+            val entries = withContext(Dispatchers.IO) { runCatching { XmltvDatabase.get(applicationContext).programmes().day(start.timeInMillis, end) }.getOrDefault(emptyList()) }
+            if (generation != guideGeneration) return@launch
+            entries.groupBy { it.channelId }.forEach { (id, list) -> if (id !in schedules) schedules[id] = list.map { Program(0, it.title, "", it.startTimeMs, it.stopTimeMs, it.description) } }
+            if (entries.isEmpty() && !syncRequested) { syncRequested = true; EpgSync.enqueueInitial(applicationContext) }
+            guideResultsView?.let { guideResults(it) }
+            if (!Store.loggedIn) return@launch
+            val targets = if (requestedSearch.isEmpty()) channels.take(visibleGuide) else channels
+            for (ch in targets) {
+                if (generation != guideGeneration) return@launch
+                if (ch.id in remoteFetched) continue
+                val cached = Epg.cached(ch.id, requestedDay)
+                val shows = cached ?: withContext(Dispatchers.IO) { runCatching { Api.epg(ch.id, requestedDay) }.getOrDefault(emptyList()) }
+                if (generation != guideGeneration) return@launch
+                if (shows.isNotEmpty()) {
+                    schedules[ch.id] = shows; remoteFetched.add(ch.id)
+                    if (requestedSearch.isEmpty() || ch.name.contains(requestedSearch, true) || shows.any { it.title.contains(requestedSearch, true) }) guideResultsView?.let { guideResults(it) }
+                }
+            }
+            if (generation == guideGeneration) guideResultsView?.let { guideResults(it) }
+        }
     }
     private fun guideResults(results: LinearLayout) {
         results.removeAllViews()
         val search = query.trim()
-        val channels = Catalog.playableChannels().filter { search.isEmpty() || Catalog.label(it).contains(search, true) || Catalog.numberOf(it.id).toString().contains(search) }
-        if (channels.isEmpty()) { info(results, if (Catalog.scanning) "Loading your Jio channels…" else "No matching channels."); return }
-        val requestedDay = day
+        val channels = guideChannels().filter { ch -> search.isEmpty() || Catalog.label(ch).contains(search, true) || guideNumber(ch).toString().contains(search) || schedules[ch.id].orEmpty().any { it.title.contains(search, true) } }
+        if (channels.isEmpty()) { info(results, if (Catalog.scanning) "Loading your channels…" else if (search.isNotEmpty() && guideJob?.isActive == true) "Searching schedules…" else "No matching channels or shows."); return }
         channels.take(visibleGuide).forEach { ch ->
-            val card = column().apply { background = box(); clipToOutline = true }
+            val card = column().apply { background = box(surface, 14, if (selectedChannel?.id == ch.id) blue else border); clipToOutline = true }
             card.addView(row().apply {
                 pad(this, 13, 13, 13, 13); addView(logo(ch), lp(43, 43))
-                addView(column().apply { addView(label("${Catalog.numberOf(ch.id)}  ${Catalog.label(ch)}", 14, white, true)); addView(label(channelMeta(ch), 11, muted), lp(top = 5)) }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = d(11) })
-                setOnClickListener { play(ch) }
+                addView(column().apply { addView(label("${guideNumber(ch)}  ${Catalog.label(ch)}", 14, white, true)); addView(label(channelMeta(ch), 11, muted), lp(top = 5)) }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = d(11) })
+                setOnClickListener { selectGuideChannel(ch) }
             })
-            val programmeArea = column(); card.addView(programmeArea); results.addView(card, lp(top = if (results.childCount == 0) 0 else 12))
-            programmeArea.addView(label("Loading schedule…", 11, muted).apply { pad(this, 16, 10, 16, 16) })
-            Epg.load(ch.id, requestedDay) { shows ->
-                if (requestedDay == day && card.parent === results) {
-                    programmeArea.removeAllViews()
-                    if (shows.isEmpty()) programmeArea.addView(label("No schedule available", 11, muted).apply { pad(this, 16, 10, 16, 16) })
-                    shows.sortedBy { it.start }.forEach { programmeArea.addView(programmeRow(ch, it)) }
-                }
-            }
+            val shows = schedules[ch.id].orEmpty().sortedBy { it.start }.let { all -> if (search.isNotEmpty() && !Catalog.label(ch).contains(search, true) && !guideNumber(ch).toString().contains(search)) all.filter { it.title.contains(search, true) } else all }
+            if (shows.isEmpty()) card.addView(label(if (Store.loggedIn && guideJob?.isActive == true) "Loading schedule…" else "No schedule available", 11, muted).apply { pad(this, 16, 10, 16, 16) })
+            shows.forEach { card.addView(programmeRow(ch, it)) }
+            results.addView(card, lp(top = if (results.childCount == 0) 0 else 12))
         }
         if (channels.size > visibleGuide) results.addView(label("Show more channels", 13, pale, true).apply {
-            gravity = Gravity.CENTER; pad(this, 12, 14, 12, 14); background = box(); setOnClickListener { visibleGuide += 8; guideResults(results) }
+            gravity = Gravity.CENTER; pad(this, 12, 14, 12, 14); background = box(); setOnClickListener { visibleGuide += 8; guideResults(results); loadGuide() }
         }, lp(top = 12))
     }
     private fun programmeRow(ch: Channel, programme: Program): View {
@@ -265,7 +431,7 @@ class MobileShellActivity : Activity() {
                 contentDescription = "Toggle reminder for ${programme.title}"; pad(this, 11, 11, 11, 11)
                 setOnClickListener { toggleReminder(ch, programme, this) }
             }
-            addView(bell, lp(44, 44)); setOnClickListener { if (live) play(ch) }
+            addView(bell, lp(44, 44)); setOnClickListener { selectGuideChannel(ch) }
         }
     }
     private fun toggleReminder(ch: Channel, programme: Program, icon: ImageView) {

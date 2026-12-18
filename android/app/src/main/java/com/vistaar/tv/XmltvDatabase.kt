@@ -26,6 +26,12 @@ abstract class XmltvDao {
     @Query("SELECT * FROM xmltv_programmes WHERE channelId = :channelId ORDER BY startTimeMs")
     abstract fun observe(channelId: Long): Flow<List<XmltvEntry>>
 
+    @Query("SELECT * FROM xmltv_programmes WHERE startTimeMs < :end AND stopTimeMs > :start ORDER BY startTimeMs")
+    abstract fun day(start: Long, end: Long): List<XmltvEntry>
+
+    @Query("SELECT * FROM xmltv_programmes WHERE startTimeMs < :end AND stopTimeMs > :start ORDER BY startTimeMs")
+    abstract fun observeDay(start: Long, end: Long): Flow<List<XmltvEntry>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract fun stage(items: List<XmltvStaged>)
 
