@@ -121,7 +121,7 @@ class MobileShellActivity : Activity() {
     }
     override fun onResume() {
         super.onResume(); active = true
-        Catalog.onChange = { if (active && (tab == 0 || (tab == 3 && Catalog.playableChannels().isNotEmpty() && guideInitiallyEmpty))) render() }
+        Catalog.onChange = { if (active && (tab == 0 || (tab == 3 && guideChannels().isNotEmpty() && guideInitiallyEmpty))) render() }
         Catalog.start(false); render()
     }
     override fun onPause() { active = false; Catalog.onChange = null; controller?.pause(); super.onPause() }
@@ -156,7 +156,7 @@ class MobileShellActivity : Activity() {
                 gravity = Gravity.CENTER; addView(label(listOf("⌂", "▣", "▱", "▤", "•••")[i], 23, if (on) blue else muted, true).apply { gravity = Gravity.CENTER }, lp(h = 27))
                 addView(label(name, 10, if (on) pale else muted, on).apply { gravity = Gravity.CENTER }, lp(h = 16))
                 addView(View(context).apply { background = rr(if (on) blue else Color.TRANSPARENT, d(2)) }, lp(18, 3, 3))
-                contentDescription = name; setOnClickListener { if (tab != i) { if (tab == 3) stopGuide(); tab = i; visibleGuide = 8; visibleChannels = 30; render() } }
+                contentDescription = name; setOnClickListener { if (tab != i) { if (tab == 3) stopGuide(); tab = i; visibleGuide = 8; visibleChannels = 30; render(); content.alpha = 0f; content.animate().alpha(1f).setDuration(120).start() } }
             }, LinearLayout.LayoutParams(0, -1, 1f))
         }
     }
