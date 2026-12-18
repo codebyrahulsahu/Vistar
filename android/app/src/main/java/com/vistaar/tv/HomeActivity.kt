@@ -212,8 +212,6 @@ class HomeActivity : Activity() {
             heroSub.textSize = 15f
             heroDesc.layoutParams.width = ViewGroup.LayoutParams.MATCH_PARENT
             heroDesc.textSize = 14f
-            watchBtn.layoutParams.height = dp(48)
-            (watchBtn as ViewGroup).getChildAt(1).let { (it as TextView).textSize = 15f }
             favBtn.layoutParams.width = dp(48); favBtn.layoutParams.height = dp(48)
         }
 
@@ -253,7 +251,7 @@ class HomeActivity : Activity() {
         Catalog.start(false)
         refresh()
         val pending = lastPlayedId; val pendingRow = lastPlayedRow; lastPlayedId = null; lastPlayedRow = null
-        if (pending == null || !focusChannel(pending, pendingRow)) watchBtn.requestFocus()
+        if (pending == null || !focusChannel(pending, pendingRow)) heroLogo.requestFocus()
     }
 
     override fun onPause() { super.onPause(); Catalog.onChange = null }
