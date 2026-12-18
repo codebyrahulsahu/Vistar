@@ -33,7 +33,7 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val livePreview = PreviewPlayer(activity, releaseOnError = true)
     private var previewChannelId: Long? = null
-    private var previewMuted = true
+    private var previewMuted = SharedPlayback.mutedByUser
     private var active = false
     private var foreground = false
     private val signIn = LinearLayout(activity).apply {
@@ -116,14 +116,14 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
             addView(ImageView(context).apply {
                 setImageResource(R.drawable.ic_audio); setColorFilter(Color.WHITE)
                 setPadding(dp(6), dp(6), dp(6), dp(6)); background = rr(0xAA16191F.toInt(), dp(14))
-                alpha = .65f; contentDescription = "Unmute preview"
+                alpha = if (previewMuted) .65f else 1f; contentDescription = if (previewMuted) "Unmute preview" else "Mute preview"
                 setOnClickListener {
-                    previewMuted = !previewMuted; livePreview.setMuted(previewMuted)
+                    previewMuted = !SharedPlayback.mutedByUser; livePreview.setMuted(previewMuted)
                     alpha = if (previewMuted) .65f else 1f
                     contentDescription = if (previewMuted) "Unmute preview" else "Mute preview"
                     setImageResource(if (previewMuted) R.drawable.ic_preview_muted else R.drawable.ic_audio)
                 }
-                setImageResource(R.drawable.ic_preview_muted)
+                setImageResource(if (previewMuted) R.drawable.ic_preview_muted else R.drawable.ic_audio)
             }, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(4), dp(4)) })
             addView(text("LIVE", 9, Color.WHITE, true).apply { setPadding(dp(4), dp(2), dp(4), dp(2)); background = rr(N.LIVE, dp(4)) },
                 FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, dp(4), dp(4), 0) })
@@ -235,7 +235,7 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
             h.job?.cancel(); val ch = filtered[pos]
             h.num.text = Catalog.numberOf(ch.id).toString(); h.logo.bindCached(ch); h.name.text = Catalog.label(ch); h.programme.text = ""; h.progress.progress = 0
             h.row.background = rr(if (ch.id == selectedId) N.SEL else Color.TRANSPARENT, dp(8))
-            h.row.setOnClickListener { select(ch.id) }
+            h.row.installChannelRowGestures(onPreview = { select(ch.id) }, onWatch = { play(ch) })
             h.watch.setOnClickListener { play(ch) }
             h.job = scope.launch {
                 try {
