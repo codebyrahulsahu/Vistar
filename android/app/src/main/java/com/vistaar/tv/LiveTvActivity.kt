@@ -61,6 +61,8 @@ class LiveTvActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         Store.init(this)
+        SharedPlayback.get(this)
+        previewMuted = SharedPlayback.mutedByUser
         if (resources.configuration.smallestScreenWidthDp < 600 && portraitMode) {
             mobileJio = MobileJioTv(this, b)
             setContentView(mobileJio!!.view)
