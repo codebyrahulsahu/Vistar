@@ -79,29 +79,7 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
 
     val view: View = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK)
-        addView(LinearLayout(context).apply {
-            gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), 0, dp(8), 0)
-            addView(BrandMark(context), LinearLayout.LayoutParams(dp(28), dp(28)))
-            addView(text("Vistaar", 20, Color.WHITE, true), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
-            fun button(res: Int, label: String, target: Class<*>) = ImageView(context).apply {
-                setImageResource(res); setColorFilter(Color.WHITE); setPadding(dp(10), dp(10), dp(10), dp(10)); contentDescription = label
-                setOnClickListener { activity.startActivity(Intent(activity, target)) }
-            }
-            addView(button(R.drawable.ic_search, "Search", SearchActivity::class.java), LinearLayout.LayoutParams(dp(44), dp(44)))
-            addView(button(R.drawable.ic_settings, "Settings", SettingsActivity::class.java), LinearLayout.LayoutParams(dp(44), dp(44)))
-        }, LinearLayout.LayoutParams(-1, dp(54)))
-        addView(HorizontalScrollView(context).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(LinearLayout(context).apply {
-                gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), 0, dp(8), 0)
-                nav.forEach { (title, target) ->
-                    addView(text(title, 12, if (title == "Jio TV") Color.WHITE else N.TEXT2, true).apply {
-                        gravity = Gravity.CENTER; setPadding(dp(12), 0, dp(12), 0); background = rr(if (title == "Jio TV") N.SEL else N.SURFACE2, dp(14))
-                        setOnClickListener { if (title != "Jio TV") activity.startActivity(Intent(activity, target)) }
-                    }, LinearLayout.LayoutParams(-2, dp(38)).apply { marginEnd = dp(5) })
-                }
-            })
-        }, LinearLayout.LayoutParams(-1, dp(46)))
+        addView(activity.mobileTopBar(), LinearLayout.LayoutParams(-1, dp(54)))
         addView(FrameLayout(context).apply {
           addView(LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL; setPadding(dp(4), dp(4), dp(4), 0)
@@ -129,6 +107,7 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
           }, FrameLayout.LayoutParams(-1, -1))
           addView(signIn.view, FrameLayout.LayoutParams(-1, -1))
         }, LinearLayout.LayoutParams(-1, 0, 1f))
+        addView(activity.mobileNav(LiveTvActivity::class.java), LinearLayout.LayoutParams(-1, -2))
     }
 
     private fun previewPanel() = LinearLayout(activity).apply {
