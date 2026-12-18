@@ -377,9 +377,10 @@ class PlayerActivity : Activity() {
         }
         val replaySrno = intent.getLongExtra("replaySrno", -1)
 
-        player = ExoPlayer.Builder(this, DefaultRenderersFactory(this).setEnableDecoderFallback(true))
-            // start playing after 1s of media instead of the 2.5s default
-            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 50_000, 1_000, 2_000).build()).build().apply {
+        // Start the service first; the Activity and MediaSessionService now share
+        // the same process-wide ExoPlayer instance.
+        startService(Intent(this, VistaarPlaybackService::class.java))
+        player = PlaybackEngine.getOrCreate(this).apply {
             playWhenReady = true
             addListener(object : Player.Listener {
                 override fun onPlayerError(e: PlaybackException) {
@@ -1885,17 +1886,14 @@ class PlayerActivity : Activity() {
         saveLivePosition(true)
         stopVideoRecording()
         super.onStop(); ui.removeCallbacks(touchTick)
-        if (::player.isInitialized && !(Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode)) {
-            resumeAfterBackground = player.playWhenReady; player.pause()
-        }
+        // Keep the shared service-owned player running while the Activity is backgrounded.
     }
     override fun onStart() {
         super.onStart()
         playerScreenStarted = true
         updatePipParams()
-        if (::player.isInitialized && resumeAfterBackground) { resumeAfterBackground = false; player.play() }
         if (::touchControls.isInitialized) { ui.removeCallbacks(touchTick); ui.post(touchTick) }
         updateBuffering(); resetMobileAutoHide()
     }
-    override fun onDestroy() { cancelReconnect(); ++gen; if (pipReceiverRegistered) { unregisterReceiver(pipReceiver); pipReceiverRegistered = false }; if (wasInPip) { ++gen; if (::player.isInitialized) player.pause() }; xmltvScope.cancel(); ui.removeCallbacks(sleepExpiry); networkCallback?.let { runCatching { (getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(it) } }; networkCallback = null; browseSnapshots?.close(); browseSnapshots = null; browseAnimation?.cancel(); hideBuffering(true); super.onDestroy(); prefetcher.shutdownNow(); ui.removeCallbacksAndMessages(null); if (::player.isInitialized) player.release() }
+    override fun onDestroy() { cancelReconnect(); ++gen; if (pipReceiverRegistered) { unregisterReceiver(pipReceiver); pipReceiverRegistered = false }; if (wasInPip) { ++gen; if (::player.isInitialized) player.pause() }; xmltvScope.cancel(); ui.removeCallbacks(sleepExpiry); networkCallback?.let { runCatching { (getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(it) } }; networkCallback = null; browseSnapshots?.close(); browseSnapshots = null; browseAnimation?.cancel(); hideBuffering(true); super.onDestroy(); prefetcher.shutdownNow(); ui.removeCallbacksAndMessages(null); /* Player lifetime belongs to VistaarPlaybackService. */ }
 }
