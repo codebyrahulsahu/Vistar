@@ -49,37 +49,52 @@ internal fun Activity.mobileTopBar(refresh: (() -> Unit)? = null) = LinearLayout
 }
 
 /** Fixed bottom-only navigation. Search remains in the top bar; no microphone control is added. */
+/** Floating capsule navigation for phones. Keeps the user's locally saved drag order. */
 internal fun Activity.mobileNav(current: Class<*>, refresh: (() -> Unit)? = null) = LinearLayout(this).apply {
-    background = android.graphics.drawable.GradientDrawable().apply {
-        setColor(N.BG); setStroke(mobileDp(1), 0x334A6A91)
+    orientation = LinearLayout.VERTICAL
+    gravity = Gravity.CENTER
+    setBackgroundColor(Color.TRANSPARENT)
+    setPadding(mobileDp(12), mobileDp(5), mobileDp(12), mobileDp(10))
+
+    val capsule = LinearLayout(this@mobileNav).apply {
+        gravity = Gravity.CENTER
+        background = rr(0xE6151C2C.toInt(), mobileDp(28), N.HAIR, mobileDp(1))
+        setPadding(mobileDp(6), mobileDp(5), mobileDp(6), mobileDp(5))
+        elevation = mobileDp(8).toFloat()
     }
     val scroll = HorizontalScrollView(this@mobileNav).apply {
-        isHorizontalScrollBarEnabled = false; overScrollMode = android.view.View.OVER_SCROLL_NEVER
+        isHorizontalScrollBarEnabled = false
+        overScrollMode = View.OVER_SCROLL_NEVER
+        clipToPadding = false
         val row = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(mobileDp(6), mobileDp(5), mobileDp(6), mobileDp(5))
+            setPadding(mobileDp(2), 0, mobileDp(2), 0)
         }
         val tabs = Order.arrange(navTabs().filter { it.first != "YouTube" } + listOf("Settings" to SettingsActivity::class.java), "mobile-nav") { it.first }
         fun navItem(label: String, target: Class<*>, res: Int) = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
             val selected = target == current
-            val tint = if (selected) N.CYAN else N.TEXT2
+            val tint = if (selected) Color.WHITE else N.TEXT2
+            if (selected) background = rr(0xFF244A82.toInt(), mobileDp(19), N.CYAN, mobileDp(1))
             addView(icon(res, 20, tint), LinearLayout.LayoutParams(mobileDp(22), mobileDp(22)))
-            addView(mobileText(label, 10, tint, selected).apply { gravity = Gravity.CENTER; maxLines = 1 },
-                LinearLayout.LayoutParams(-2, -2).apply { topMargin = mobileDp(3) })
-            isFocusable = true; isClickable = true; contentDescription = label; tag = label
+            addView(mobileText(label, 10, tint, selected).apply {
+                gravity = Gravity.CENTER
+                maxLines = 1
+            }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = mobileDp(2) })
+            isFocusable = true
+            isClickable = true
+            contentDescription = label
+            tag = label
             setOnLongClickListener {
                 val clip = android.content.ClipData.newPlainText("nav-item", label)
                 val shadow = View.DragShadowBuilder(this)
-                if (android.os.Build.VERSION.SDK_INT >= 24) startDragAndDrop(clip, shadow, this, 0) else startLegacyDrag(clip, shadow)
+                if (android.os.Build.VERSION.SDK_INT >= 24) startDragAndDrop(clip, shadow, this, 0)
+                else startLegacyDrag(clip, shadow)
                 true
             }
-            setPadding(mobileDp(8), mobileDp(3), mobileDp(8), mobileDp(3))
-            setOnClickListener {
-                if (target != current) {
-                    goTo(target)
-                }
-            }
+            setPadding(mobileDp(9), mobileDp(5), mobileDp(9), mobileDp(5))
+            setOnClickListener { if (target != current) goTo(target) }
         }
         val iconFor: (String) -> Int = { name -> when (name) {
             "Home" -> R.drawable.ic_channels
@@ -90,8 +105,10 @@ internal fun Activity.mobileNav(current: Class<*>, refresh: (() -> Unit)? = null
             "Favourites" -> R.drawable.ic_star
             else -> R.drawable.ic_settings
         } }
-        tabs.forEach { (name, target) -> row.addView(navItem(name, target, iconFor(name)), LinearLayout.LayoutParams(mobileDp(62), mobileDp(52))) }
-        row.setOnDragListener { parent, event ->
+        tabs.forEach { (name, target) ->
+            row.addView(navItem(name, target, iconFor(name)), LinearLayout.LayoutParams(mobileDp(62), mobileDp(54)))
+        }
+        row.setOnDragListener { _, event ->
             when (event.action) {
                 android.view.DragEvent.ACTION_DROP -> {
                     val source = event.localState as? View
@@ -103,22 +120,26 @@ internal fun Activity.mobileNav(current: Class<*>, refresh: (() -> Unit)? = null
                             if (event.x < child.left + child.width / 2f) { to = i; break }
                         }
                         if (from >= 0 && to >= 0 && from != to) {
-                            row.removeView(source); row.addView(source, to.coerceAtMost(row.childCount))
+                            row.removeView(source)
+                            row.addView(source, to.coerceAtMost(row.childCount))
                             Order.save("mobile-nav", (0 until row.childCount).mapNotNull { row.getChildAt(it).tag as? String })
                         }
                     }
                     true
                 }
-                android.view.DragEvent.ACTION_DRAG_STARTED -> true
-                android.view.DragEvent.ACTION_DRAG_ENDED -> true
+                android.view.DragEvent.ACTION_DRAG_STARTED, android.view.DragEvent.ACTION_DRAG_ENDED -> true
                 else -> true
             }
         }
         if (refresh != null) row.addView(LinearLayout(context).apply {
-            gravity = Gravity.CENTER; addView(icon(R.drawable.ic_refresh, 20, N.TEXT2))
-            contentDescription = "Refresh channels"; isFocusable = true; setOnClickListener { refresh() }
-        }, LinearLayout.LayoutParams(mobileDp(48), mobileDp(52)))
+            gravity = Gravity.CENTER
+            addView(icon(R.drawable.ic_refresh, 20, N.TEXT2))
+            contentDescription = "Refresh channels"
+            isFocusable = true
+            setOnClickListener { refresh() }
+        }, LinearLayout.LayoutParams(mobileDp(48), mobileDp(54)))
         addView(row)
     }
-    addView(scroll, LinearLayout.LayoutParams(-1, mobileDp(60)))
+    capsule.addView(scroll, LinearLayout.LayoutParams(-1, -2))
+    addView(capsule, LinearLayout.LayoutParams(-1, -2))
 }
