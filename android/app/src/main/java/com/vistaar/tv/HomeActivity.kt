@@ -143,8 +143,14 @@ class HomeActivity : Activity() {
                 override fun onInterceptTouchEvent(rv: RecyclerView, event: android.view.MotionEvent): Boolean {
                     when (event.actionMasked) {
                         android.view.MotionEvent.ACTION_DOWN -> {
-                            val child = rv.findChildViewUnder(event.x, event.y)
-                            val position = if (child == null) RecyclerView.NO_POSITION else rv.getChildAdapterPosition(child)
+                            var child: View? = null
+                            for (i in 0 until rv.childCount) {
+                                val candidate = rv.getChildAt(i)
+                                val hit = android.graphics.Rect()
+                                candidate.getHitRect(hit)
+                                if (hit.contains(event.x.toInt(), event.y.toInt())) { child = candidate; break }
+                            }
+                            val position = child?.let { rv.layoutManager?.getPosition(it) } ?: RecyclerView.NO_POSITION
                             val channel = sec.adapter.items.getOrNull(position)
                             if (child != null && channel != null && isLogoAt(child, event.x - child.left, event.y - child.top)) {
                                 logoDownId = channel.id; downX = event.x; downY = event.y
