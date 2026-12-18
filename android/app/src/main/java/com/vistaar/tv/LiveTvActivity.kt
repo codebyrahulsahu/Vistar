@@ -80,13 +80,7 @@ class LiveTvActivity : Activity() {
         pLang = txt("", 18, N.TEXT2); pMeta = txt("", 20, N.MUTED); pTitle = txt("", 40, N.TEXT, 600).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
         pSub = txt("", 20, N.MUTED); pStart = txt("", 18, N.MUTED, mono = true); pEnd = txt("", 18, N.MUTED, mono = true)
         pBar = Bar(this, px(3)); pDesc = txt("", 22, N.TEXT2).apply { maxLines = 4; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(0f, 1.3f) }
-        watchBtn = LinearLayout(this).apply {
-            gravity = Gravity.CENTER; focusSkin(px(14), N.FILL, 1.04f); setPadding(px(28), 0, px(28), 0)
-            addView(icon(R.drawable.ic_play, 22, N.TEXT, "p"), LinearLayout.LayoutParams(px(22), px(22)))
-            addView(txt("Watch", 22, N.TEXT, 500, tag = "p"), LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(12) })
-            background = rr(0xAA090C14.toInt(), px(18), 0x55FFFFFF, px(1)); elevation = px(4).toFloat()
-            setOnClickListener { previewCh?.let { play(it) } }
-        }
+        watchBtn = previewWatchButton(this) { previewCh?.let { play(it) } }
         val scheduleBtn = LinearLayout(this).apply {
             gravity = Gravity.CENTER; focusSkin(px(14), N.HAIR, 1.04f); setPadding(px(28), 0, px(28), 0)
             addView(txt("Schedule", 22, N.TEXT2, 500, tag = "p")); setOnClickListener {
