@@ -190,6 +190,9 @@ class FavoritesActivity : Activity() {
                     addView(icon(R.drawable.ic_close, 18, N.MUTED).apply {
                         setPadding(mobileDp(10), mobileDp(10), mobileDp(10), mobileDp(10)); contentDescription = "Remove from favourites"
                     }, LinearLayout.LayoutParams(mobileDp(36), mobileDp(44)))
+                    addView(mobileText("Watch", 11, Color.WHITE, true).apply {
+                        gravity = Gravity.CENTER; background = rr(N.ACCENT, mobileDp(8)); setPadding(mobileDp(8), mobileDp(6), mobileDp(8), mobileDp(6))
+                    }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = mobileDp(4) })
                     layoutParams = RecyclerView.LayoutParams(-1, mobileDp(62)).apply { setMargins(mobileDp(7), 0, mobileDp(7), mobileDp(6)) }
                 }
                 return CardHolder(card, logo, name, number, category)
@@ -199,7 +202,11 @@ class FavoritesActivity : Activity() {
             val card = LinearLayout(c).apply {
                 orientation = LinearLayout.VERTICAL; background = rr(0xFF232935.toInt(), px(18), N.HAIR, px(1))
                 addView(logo, LinearLayout.LayoutParams(-1, px(176)))
-                addView(name, LinearLayout.LayoutParams(-1, -2).apply { setMargins(px(14), 0, px(14), px(18)) })
+                addView(name, LinearLayout.LayoutParams(-1, -2).apply { setMargins(px(14), 0, px(14), px(8)) })
+                addView(c.txt("Watch", 18, Color.WHITE, 600).apply {
+                    gravity = Gravity.CENTER; background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(N.ACCENT, N.CYAN)).apply { cornerRadius = px(12).toFloat() }
+                    setPadding(px(14), px(8), px(14), px(8))
+                }, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = px(12) })
             }
             val view = FrameLayout(c).apply {
                 val pad = px(8); setPadding(pad, pad, pad, pad); noClip(); ringOnFocus(c, px(18), 1.06f)
@@ -220,7 +227,9 @@ class FavoritesActivity : Activity() {
             }
             h.itemView.contentDescription = h.name.text
             if (mover.on && p == mover.cur) h.itemView.post { mover.lift() }
-            h.itemView.setOnClickListener { if (!mover.on) play(ch) }
+            if (mobile) (h.itemView as LinearLayout).getChildAt(5).setOnClickListener { if (!mover.on) play(ch) }
+            else (h.itemView as FrameLayout).getChildAt(0).let { card -> (card as LinearLayout).getChildAt(2).setOnClickListener { if (!mover.on) play(ch) } }
+            h.itemView.installChannelRowGestures(onPreview = { /* Favourites has no inline preview surface. */ }, onWatch = { if (!mover.on) play(ch) })
             h.itemView.setOnLongClickListener { if (!mover.on) options(h.bindingAdapterPosition); true }
             h.itemView.setOnKeyListener { _, code, e -> mover.key(h.bindingAdapterPosition, code, e) }
         }
