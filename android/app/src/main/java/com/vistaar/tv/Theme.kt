@@ -32,15 +32,15 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 
 /**
- * Vistaar design system: near-black ground, white-fill focus, one blue accent.
+ * Vistaar design system: YouTube-inspired near-black surfaces with a red accent.
  * All sizes are written in the design's 1920x1080 pixels and scaled to the real screen by [px].
  */
 object N {
     val BG = 0xFF07080A.toInt(); val SURFACE = 0xFF16191F.toInt(); val SURFACE2 = 0xFF0E1014.toInt()
     val TEXT = 0xFFF5F6F8.toInt(); val TEXT2 = 0xFFD7DBE1.toInt(); val MUTED = 0xFFA3A9B4.toInt(); val DIM = 0xFF7E8592.toInt()
     val INK = 0xFF07080A.toInt(); val INK2 = 0xFF3B4250.toInt()
-    val ACCENT = 0xFF5AA9FF.toInt(); val ACCENT_DK = 0xFF1A64C8.toInt(); val LIVE = 0xFFE5262F.toInt()
-    val GLASS = 0x9E16191F.toInt(); val HAIR = 0x14FFFFFF; val SEL = 0x29FFFFFF; val FILL = 0x24FFFFFF
+    val ACCENT = 0xFFFF3030.toInt(); val ACCENT_DK = 0xFFB31217.toInt(); val LIVE = 0xFFFF3030.toInt()
+    val GLASS = 0xE6161616.toInt(); val HAIR = 0x22FFFFFF; val SEL = 0x33FF3030; val FILL = 0x24FF3030
 }
 
 internal fun Context.px(v: Int): Int = (v * resources.displayMetrics.widthPixels / 1920f).toInt()
