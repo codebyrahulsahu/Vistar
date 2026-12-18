@@ -33,16 +33,16 @@ internal fun Context.dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 internal val MEDIUM: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
 internal val LIGHT: Typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
 
-/** Translucent panel; brightens and gets a white rim when focused. [dark] is for panels over live video. */
+/** Solid YouTube-style dark sheets; focused controls keep a crisp high-contrast rim. */
 internal fun Context.glass(radiusDp: Int, dark: Boolean = false) = StateListDrawable().apply {
     fun shape(top: Int, bottom: Int, stroke: Int, widthDp: Int) =
         GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, bottom)).apply {
             cornerRadius = dp(radiusDp).toFloat(); setStroke(dp(widthDp).coerceAtLeast(1), stroke)
         }
-    addState(intArrayOf(android.R.attr.state_focused), shape(0x70FFFFFF, 0x48FFFFFF, 0xE6FFFFFF.toInt(), 2))
-    addState(intArrayOf(android.R.attr.state_selected), shape(0x50FFFFFF, 0x30FFFFFF, 0x99FFFFFF.toInt(), 2))
-    addState(intArrayOf(), if (dark) shape(0xD9141420.toInt(), 0xE60C0C16.toInt(), 0x33FFFFFF, 1)
-                           else shape(0x2EFFFFFF, 0x14FFFFFF, 0x33FFFFFF, 1))
+    addState(intArrayOf(android.R.attr.state_focused), shape(0xFF303030.toInt(), 0xFF212121.toInt(), 0xFFFFFFFF.toInt(), 2))
+    addState(intArrayOf(android.R.attr.state_selected), shape(0xFF292929.toInt(), 0xFF181818.toInt(), 0x66FF0033, 1))
+    addState(intArrayOf(), if (dark) shape(0xF0181818.toInt(), 0xF00F0F0F.toInt(), 0x26FFFFFF, 1)
+                           else shape(0xFF212121.toInt(), 0xFF181818.toInt(), 0x26FFFFFF, 1))
 }
 
 /** Gentle zoom on focus, like tvOS. */
@@ -52,24 +52,10 @@ internal fun View.zoomOnFocus(scale: Float = 1.08f) {
     }
 }
 
-/** Static, cheap background: three coloured radial glows on near-black. */
+/** Flat near-black app background; no aurora gradients behind channel artwork or sheets. */
 class AuroraView(c: Context) : View(c) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private var orbs: List<Pair<RadialGradient, Triple<Float, Float, Float>>> = emptyList()
-
-    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
-        fun orb(x: Float, y: Float, r: Float, color: Int) =
-            RadialGradient(x, y, r, color, color and 0x00FFFFFF, Shader.TileMode.CLAMP) to Triple(x, y, r)
-        orbs = listOf(
-            orb(w * 0.12f, h * 0.18f, w * 0.55f, 0x773B2BFF),
-            orb(w * 0.92f, h * 0.10f, w * 0.48f, 0x66FF2D78),
-            orb(w * 0.75f, h * 1.00f, w * 0.60f, 0x5500B8D9)
-        )
-    }
-
     override fun onDraw(canvas: Canvas) {
-        canvas.drawColor(0xFF090912.toInt())
-        orbs.forEach { (g, p) -> paint.shader = g; canvas.drawCircle(p.first, p.second, p.third, paint) }
+        canvas.drawColor(N.BG)
     }
 }
 
