@@ -301,7 +301,7 @@ class PlayerActivity : Activity() {
     private val canFloat get() = Build.VERSION.SDK_INT >= 26 && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     private val touchTick = object : Runnable {
-        override fun run() { updateTouchControls(); saveLivePosition(false); ui.postDelayed(this, 1000) }
+        override fun run() { updateTouchControls(); updateGoLiveVisibility(); saveLivePosition(false); ui.postDelayed(this, 1000) }
     }
 
     private lateinit var player: ExoPlayer
@@ -411,7 +411,7 @@ class PlayerActivity : Activity() {
                         resumeRetryNeeded = false; resolvingLive = true; retries = 0
                         updateBuffering(); scheduleReconnect { tune(index, retry = true) }
                     }
-                    updateTouchControls(); updateBuffering(); syncBrowseSnapshots(); updatePipParams(); resetMobileAutoHide()
+                    updateTouchControls(); updateGoLiveVisibility(); updateBuffering(); syncBrowseSnapshots(); updatePipParams(); resetMobileAutoHide()
                 }
                 override fun onRenderedFirstFrame() {
                     if (resolvedGeneration == gen && replay == null) { thumbnailReadyGeneration = gen; syncBrowseSnapshots() }
@@ -424,7 +424,7 @@ class PlayerActivity : Activity() {
                 }
                 override fun onPlaybackStateChanged(s: Int) {
                     if (s == Player.STATE_READY && !resolvingLive) { cancelReconnect(); retries = 0 }
-                    updateTouchControls(); updateBuffering(); updatePipParams(); resetMobileAutoHide()
+                    updateTouchControls(); updateGoLiveVisibility(); updateBuffering(); updatePipParams(); resetMobileAutoHide()
                     if (s == Player.STATE_READY) { Catalog.clearBad(channels[index].id); ui.removeCallbacks(audioCheck); ui.postDelayed(audioCheck, 3_000) }
                     if (s == Player.STATE_READY && tuneAt != 0L) { RemoteLog.d("first frame ready ${System.currentTimeMillis() - tuneAt} ms after tune"); tuneAt = 0L }
                 }
@@ -656,7 +656,7 @@ class PlayerActivity : Activity() {
             background = rr(N.ACCENT, dp(18)); setPadding(dp(11), dp(8), dp(11), dp(8))
             addView(icon(R.drawable.ic_live, 16, Color.WHITE), LinearLayout.LayoutParams(dp(16), dp(16)))
             addView(mobileText("Go Live", 12, Color.WHITE, true), LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(5) })
-            contentDescription = "Go Live"
+            contentDescription = "Go Live"; visibility = View.GONE
             setOnClickListener { if (replay != null) tune(index) else if (player.isCurrentMediaItemLive) player.seekToDefaultPosition() }
         }
         if (Build.VERSION.SDK_INT >= 29) {
@@ -1494,6 +1494,15 @@ class PlayerActivity : Activity() {
     private fun hideError() { val wasShown = errorCard.visibility == View.VISIBLE; errorCard.visibility = View.GONE; if (wasShown) showMobileControls(true) }
 
     // ---------------------------------------------------------------- info hud
+
+    /** Show Go Live only when a real live stream is measurably behind its live edge. */
+    private fun updateGoLiveVisibility() {
+        if (!::goLiveControl.isInitialized) return
+        val behindLiveEdge = ::player.isInitialized && phone && portraitPlayer && replay == null &&
+            player.isCurrentMediaItemLive && player.playbackState == Player.STATE_READY &&
+            player.currentLiveOffset != C.TIME_UNSET && player.currentLiveOffset > 10_000L
+        goLiveControl.visibility = if (behindLiveEdge) View.VISIBLE else View.GONE
+    }
 
     private fun refreshProgress() {
         if (replay != null) { val d = player.duration; bar.progress = if (d > 0) player.currentPosition.toFloat() / d else 0f; return }
