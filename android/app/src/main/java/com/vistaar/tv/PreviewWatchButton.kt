@@ -17,7 +17,7 @@ import android.widget.TextView
 internal fun previewWatchButton(context: Context, onWatch: () -> Unit): LinearLayout {
     val density = context.resources.displayMetrics.density
     fun dp(value: Int) = (value * density).toInt()
-    val shape = GradientDrawable().apply {
+    val pillBackground = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
         cornerRadius = dp(18).toFloat()
         setColor(0xAA090C14.toInt())
@@ -32,7 +32,7 @@ internal fun previewWatchButton(context: Context, onWatch: () -> Unit): LinearLa
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER
         setPadding(dp(28), 0, dp(28), 0)
-        background = RippleDrawable(ColorStateList.valueOf(0x44FFFFFF), shape, mask)
+        background = RippleDrawable(ColorStateList.valueOf(0x44FFFFFF), pillBackground, mask)
         elevation = dp(4).toFloat()
         isClickable = true
         isFocusable = true
