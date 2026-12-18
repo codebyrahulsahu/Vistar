@@ -302,6 +302,8 @@ class PlayerActivity : Activity() {
     }
 
     private lateinit var player: ExoPlayer
+    private lateinit var playbackListener: Player.Listener
+    private lateinit var playbackAnalyticsListener: AnalyticsListener
     private lateinit var pv: PlayerView
     private lateinit var hud: FrameLayout
     private lateinit var logo: LogoBox
@@ -380,9 +382,9 @@ class PlayerActivity : Activity() {
         // Start the service first; the Activity and MediaSessionService now share
         // the same process-wide ExoPlayer instance.
         startService(Intent(this, VistaarPlaybackService::class.java))
-        player = PlaybackEngine.getOrCreate(this).apply {
-            playWhenReady = true
-            addListener(object : Player.Listener {
+        player = PlaybackEngine.getOrCreate(this)
+        player.playWhenReady = true
+        playbackListener = object : Player.Listener {
                 override fun onPlayerError(e: PlaybackException) {
                     thumbnailReadyGeneration = -1; browseSnapshots?.pause()
                     val http = e.cause as? HttpDataSource.InvalidResponseCodeException
@@ -427,12 +429,13 @@ class PlayerActivity : Activity() {
                     if (s == Player.STATE_READY) { Catalog.clearBad(channels[index].id); ui.removeCallbacks(audioCheck); ui.postDelayed(audioCheck, 3_000) }
                     if (s == Player.STATE_READY && tuneAt != 0L) { RemoteLog.d("first frame ready ${System.currentTimeMillis() - tuneAt} ms after tune"); tuneAt = 0L }
                 }
-            })
         }
-        player.addAnalyticsListener(object : AnalyticsListener {
+        player.addListener(playbackListener)
+        playbackAnalyticsListener = object : AnalyticsListener {
             override fun onAudioCodecError(t: AnalyticsListener.EventTime, e: Exception) { RemoteLog.w("audio codec error on ${channels[index].name}: $e") }
             override fun onAudioSinkError(t: AnalyticsListener.EventTime, e: Exception) { RemoteLog.w("audio sink error on ${channels[index].name}: $e") }
-        })
+        }
+        player.addAnalyticsListener(playbackAnalyticsListener)
         if (Build.VERSION.SDK_INT >= 26 && canFloat) {
             val filter = IntentFilter(pipAction)
             if (Build.VERSION.SDK_INT >= 33) registerReceiver(pipReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
@@ -1895,5 +1898,5 @@ class PlayerActivity : Activity() {
         if (::touchControls.isInitialized) { ui.removeCallbacks(touchTick); ui.post(touchTick) }
         updateBuffering(); resetMobileAutoHide()
     }
-    override fun onDestroy() { cancelReconnect(); ++gen; if (pipReceiverRegistered) { unregisterReceiver(pipReceiver); pipReceiverRegistered = false }; if (wasInPip) { ++gen; if (::player.isInitialized) player.pause() }; xmltvScope.cancel(); ui.removeCallbacks(sleepExpiry); networkCallback?.let { runCatching { (getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(it) } }; networkCallback = null; browseSnapshots?.close(); browseSnapshots = null; browseAnimation?.cancel(); hideBuffering(true); super.onDestroy(); prefetcher.shutdownNow(); ui.removeCallbacksAndMessages(null); /* Player lifetime belongs to VistaarPlaybackService. */ }
+    override fun onDestroy() { cancelReconnect(); ++gen; if (pipReceiverRegistered) { unregisterReceiver(pipReceiver); pipReceiverRegistered = false }; if (wasInPip) { ++gen; if (::player.isInitialized) player.pause() }; xmltvScope.cancel(); ui.removeCallbacks(sleepExpiry); networkCallback?.let { runCatching { (getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager).unregisterNetworkCallback(it) } }; networkCallback = null; browseSnapshots?.close(); browseSnapshots = null; browseAnimation?.cancel(); hideBuffering(true); super.onDestroy(); prefetcher.shutdownNow(); ui.removeCallbacksAndMessages(null); if (::playbackListener.isInitialized) player.removeListener(playbackListener); if (::playbackAnalyticsListener.isInitialized) player.removeAnalyticsListener(playbackAnalyticsListener); /* Player lifetime belongs to VistaarPlaybackService. */ }
 }
