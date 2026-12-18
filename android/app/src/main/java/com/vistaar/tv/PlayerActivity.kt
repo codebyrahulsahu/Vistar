@@ -232,6 +232,7 @@ class PlayerActivity : Activity() {
     private var sleepDeadline = 0L
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private val dataSaverEnabled get() = Store.prefs.getBoolean("mobileDataSaver", false)
+    private val audioOnlyEnabled get() = Store.prefs.getBoolean("audioOnlyPlayback", false)
     private val sleepExpiry = Runnable {
         if (sleepDeadline != 0L && SystemClock.elapsedRealtime() >= sleepDeadline) {
             sleepDeadline = 0L
@@ -383,6 +384,8 @@ class PlayerActivity : Activity() {
         // the same process-wide ExoPlayer instance.
         startService(Intent(this, VistaarPlaybackService::class.java))
         player = PlaybackEngine.getOrCreate(this)
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, audioOnlyEnabled).build()
         player.playWhenReady = true
         playbackListener = object : Player.Listener {
                 override fun onPlayerError(e: PlaybackException) {
@@ -1545,7 +1548,14 @@ class PlayerActivity : Activity() {
                     setOnClickListener { select(); qualityPopup?.dismiss(); updateLabels() }
                 }, LinearLayout.LayoutParams(-1, dp(44)))
             }
-            row("Lock", "", false, false) { controlsLocked = true; showMobileControls(false) }
+            if (!portraitPlayer) row("Lock", "", false, false) { controlsLocked = true; showMobileControls(false) }
+            row("Audio only", if (audioOnlyEnabled) "On" else "Off", audioOnlyEnabled, false) {
+                val enabled = !audioOnlyEnabled
+                Store.prefs.edit().putBoolean("audioOnlyPlayback", enabled).apply()
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, enabled).build()
+                Toast.makeText(this@PlayerActivity, if (enabled) "Audio-only playback enabled" else "Video playback restored", Toast.LENGTH_SHORT).show()
+            }
             row("Sleep Timer", sleepTimerLabel(), false, false) { chooseSleepTimer() }
             if (canFloat) row("Picture-in-Picture", "", false, false) { enterFloatingPlayer() }
             row("Auto Data Saver", if (dataSaverEnabled) "On" else "Off", dataSaverEnabled, false) {
