@@ -136,39 +136,43 @@ class HomeActivity : Activity() {
                 onPreview = { ch -> heroCh = ch; bindHero(ch) })
             val title = if (phone) mobileText("", 15, bold = true) else txt("", 30, N.TEXT, 600)
             val stripView = strip(adapter, if (tiles) 250 else 262)
-            var logoDownId: Long? = null
-            var logoDownX = 0f
-            var logoDownY = 0f
-            stripView.setOnTouchListener { rv, event ->
-                when (event.actionMasked) {
-                    android.view.MotionEvent.ACTION_DOWN -> {
-                        val child = rv.findChildViewUnder(event.x, event.y)
-                        val position = if (child == null) RecyclerView.NO_POSITION else rv.getChildAdapterPosition(child)
-                        val channel = sec.adapter.items.getOrNull(position)
-                        if (child != null && channel != null && isLogoAt(child, event.x - child.left, event.y - child.top)) {
-                            logoDownId = channel.id; logoDownX = event.x; logoDownY = event.y
-                            true
-                        } else false
-                    }
-                    android.view.MotionEvent.ACTION_MOVE -> {
-                        if (logoDownId != null) {
+            stripView.addOnItemTouchListener(object : RecyclerView.SimpleOnItemTouchListener() {
+                private var logoDownId: Long? = null
+                private var downX = 0f
+                private var downY = 0f
+                override fun onInterceptTouchEvent(rv: RecyclerView, event: android.view.MotionEvent): Boolean {
+                    when (event.actionMasked) {
+                        android.view.MotionEvent.ACTION_DOWN -> {
+                            val child = rv.findChildViewUnder(event.x, event.y)
+                            val position = if (child == null) RecyclerView.NO_POSITION else rv.getChildAdapterPosition(child)
+                            val channel = sec.adapter.items.getOrNull(position)
+                            if (child != null && channel != null && isLogoAt(child, event.x - child.left, event.y - child.top)) {
+                                logoDownId = channel.id; downX = event.x; downY = event.y
+                                return true
+                            }
+                        }
+                        android.view.MotionEvent.ACTION_MOVE -> if (logoDownId != null) {
                             val slop = android.view.ViewConfiguration.get(this@HomeActivity).scaledTouchSlop
-                            if (kotlin.math.abs(event.x - logoDownX) > slop || kotlin.math.abs(event.y - logoDownY) > slop) logoDownId = null
-                            true
-                        } else false
+                            if (kotlin.math.abs(event.x - downX) > slop || kotlin.math.abs(event.y - downY) > slop) logoDownId = null
+                            return true
+                        }
+                        android.view.MotionEvent.ACTION_UP -> {
+                            val id = logoDownId
+                            logoDownId = null
+                            if (id != null) {
+                                sec.adapter.items.firstOrNull { it.id == id }?.let { play(it, sec) }
+                                return true
+                            }
+                        }
+                        android.view.MotionEvent.ACTION_CANCEL -> {
+                            val wasLogo = logoDownId != null
+                            logoDownId = null
+                            return wasLogo
+                        }
                     }
-                    android.view.MotionEvent.ACTION_UP -> {
-                        val id = logoDownId
-                        logoDownId = null
-                        if (id != null) {
-                            sec.adapter.items.firstOrNull { it.id == id }?.let { play(it, sec) }
-                            true
-                        } else false
-                    }
-                    android.view.MotionEvent.ACTION_CANCEL -> { val wasLogo = logoDownId != null; logoDownId = null; wasLogo }
-                    else -> logoDownId != null
+                    return false
                 }
-            }
+            })
             val seeAll = if (phone && tiles) mobileText("See All", 12, N.TEXT2, true).apply {
                 gravity = Gravity.CENTER; minHeight = mobileDp(44); setPadding(mobileDp(8), 0, mobileDp(5), 0)
                 setOnClickListener {
