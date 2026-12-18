@@ -136,6 +136,39 @@ class HomeActivity : Activity() {
                 onPreview = { ch -> heroCh = ch; bindHero(ch) })
             val title = if (phone) mobileText("", 15, bold = true) else txt("", 30, N.TEXT, 600)
             val stripView = strip(adapter, if (tiles) 250 else 262)
+            var logoDownId: Long? = null
+            var logoDownX = 0f
+            var logoDownY = 0f
+            stripView.setOnTouchListener { rv, event ->
+                when (event.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        val child = rv.findChildViewUnder(event.x, event.y)
+                        val position = if (child == null) RecyclerView.NO_POSITION else rv.getChildAdapterPosition(child)
+                        val channel = sec.adapter.items.getOrNull(position)
+                        if (child != null && channel != null && isLogoAt(child, event.x - child.left, event.y - child.top)) {
+                            logoDownId = channel.id; logoDownX = event.x; logoDownY = event.y
+                            true
+                        } else false
+                    }
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        if (logoDownId != null) {
+                            val slop = android.view.ViewConfiguration.get(this@HomeActivity).scaledTouchSlop
+                            if (kotlin.math.abs(event.x - logoDownX) > slop || kotlin.math.abs(event.y - logoDownY) > slop) logoDownId = null
+                            true
+                        } else false
+                    }
+                    android.view.MotionEvent.ACTION_UP -> {
+                        val id = logoDownId
+                        logoDownId = null
+                        if (id != null) {
+                            sec.adapter.items.firstOrNull { it.id == id }?.let { play(it, sec) }
+                            true
+                        } else false
+                    }
+                    android.view.MotionEvent.ACTION_CANCEL -> { val wasLogo = logoDownId != null; logoDownId = null; wasLogo }
+                    else -> logoDownId != null
+                }
+            }
             val seeAll = if (phone && tiles) mobileText("See All", 12, N.TEXT2, true).apply {
                 gravity = Gravity.CENTER; minHeight = mobileDp(44); setPadding(mobileDp(8), 0, mobileDp(5), 0)
                 setOnClickListener {
@@ -227,6 +260,19 @@ class HomeActivity : Activity() {
     override fun onBackPressed() { if (scroll.scrollY > 0) { scroll.smoothScrollTo(0, 0); watchBtn.requestFocus() } else confirmExit() }
 
     private fun goLogin() { startActivity(Intent(this, SplashActivity::class.java)); finish() }
+
+    /** True when a touch inside a strip item lands on its channel-logo view (not the row body). */
+    private fun isLogoAt(view: View, x: Float, y: Float): Boolean {
+        if (x < 0f || y < 0f || x >= view.width || y >= view.height) return false
+        if (view is LogoBox) return true
+        if (view is ViewGroup) {
+            for (i in view.childCount - 1 downTo 0) {
+                val child = view.getChildAt(i)
+                if (isLogoAt(child, x - child.left + view.scrollX, y - child.top + view.scrollY)) return true
+            }
+        }
+        return false
+    }
 
     private fun play(ch: Channel, from: Section? = null) {
         lastPlayedId = ch.id
