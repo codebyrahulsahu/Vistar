@@ -84,6 +84,7 @@ class LiveTvActivity : Activity() {
             gravity = Gravity.CENTER; focusSkin(px(14), N.FILL, 1.04f); setPadding(px(28), 0, px(28), 0)
             addView(icon(R.drawable.ic_play, 22, N.TEXT, "p"), LinearLayout.LayoutParams(px(22), px(22)))
             addView(txt("Watch", 22, N.TEXT, 500, tag = "p"), LinearLayout.LayoutParams(-2, -2).apply { marginStart = px(12) })
+            background = rr(0xAA090C14.toInt(), px(18), 0x55FFFFFF, px(1)); elevation = px(4).toFloat()
             setOnClickListener { previewCh?.let { play(it) } }
         }
         val scheduleBtn = LinearLayout(this).apply {
@@ -101,6 +102,7 @@ class LiveTvActivity : Activity() {
             clipRound(px(24))
             addView(pArt, FrameLayout.LayoutParams(-1, -1))
             addView(pp.view, FrameLayout.LayoutParams(-1, -1))
+            addView(watchBtn, FrameLayout.LayoutParams(px(156), px(54), Gravity.CENTER))
             addView(View(context).apply { background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x0007080A, 0xBF07080A.toInt())) }, FrameLayout.LayoutParams(-1, -1))
             addView(liveBadge(), FrameLayout.LayoutParams(-2, -2).apply { setMargins(px(20), px(20), 0, 0) })
             addView(pLogo, FrameLayout.LayoutParams(px(64), px(64), Gravity.BOTTOM).apply { setMargins(px(20), 0, 0, px(20)) })
@@ -128,8 +130,7 @@ class LiveTvActivity : Activity() {
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(20) })
             addView(pDesc, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(20) })
             addView(LinearLayout(context).apply {
-                noClip(); addView(watchBtn, LinearLayout.LayoutParams(-2, px(60)))
-                addView(scheduleBtn, LinearLayout.LayoutParams(-2, px(60)).apply { marginStart = px(16) })
+                noClip(); addView(scheduleBtn, LinearLayout.LayoutParams(-2, px(60)).apply { marginStart = px(16) })
             }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(24) })
             addView(txt("OK to watch  ·  Hold OK to favourite  ·  ◀ categories", 18, N.DIM), LinearLayout.LayoutParams(-2, -2).apply { topMargin = px(20) })
         }
