@@ -66,6 +66,7 @@ class HomeActivity : Activity() {
 
         // ---- hero
         heroLogo = LogoBox(this, 56, 14)
+        heroLogo.setOnClickListener { heroCh?.let { play(it) } }
         heroName = txt("", 22, N.TEXT, 500); heroNum = txt("", 22, N.MUTED, mono = true)
         heroTitle = txt("", 80, N.TEXT, 600).apply { letterSpacing = -0.025f; maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(0f, 1.05f) }
         heroSub = txt("", 28, N.TEXT2, 500)
