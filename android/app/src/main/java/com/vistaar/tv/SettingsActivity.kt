@@ -191,6 +191,7 @@ class SettingsActivity : Activity() {
         }
         panes.addView(scroll, LinearLayout.LayoutParams(0, -1, 1f))
         root.addView(panes, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(mobileNav(SettingsActivity::class.java), LinearLayout.LayoutParams(-1, -2))
         setContentView(root)
     }
 
