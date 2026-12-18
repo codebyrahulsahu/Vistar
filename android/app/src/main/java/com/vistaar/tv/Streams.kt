@@ -2,6 +2,7 @@ package com.vistaar.tv
 
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.dash.DashMediaSource
@@ -73,6 +74,7 @@ object Streams {
             }
         }.createMediaSource(
             MediaItem.Builder().setUri(play.url).setMimeType(MimeTypes.APPLICATION_MPD)
+                .setMediaMetadata(MediaMetadata.Builder().setTitle(Catalog.label(ch)).setArtist("Vistaar Live TV").build())
                 .apply {
                     if (play.license.isNotEmpty()) setDrmConfiguration(MediaItem.DrmConfiguration.Builder(C.WIDEVINE_UUID)
                         .setLicenseUri(play.license).setMultiSession(true).setLicenseRequestHeaders(headers).build())
@@ -95,6 +97,8 @@ object Streams {
             }
         })
             .setAllowChunklessPreparation(true) // skip fetching a media playlist just to learn the track list
-            .createMediaSource(MediaItem.fromUri(play.url))
+            .createMediaSource(MediaItem.Builder().setUri(play.url)
+                .setMediaMetadata(MediaMetadata.Builder().setTitle(Catalog.label(ch)).setArtist("Vistaar Live TV").build())
+                .build())
     }
 }
