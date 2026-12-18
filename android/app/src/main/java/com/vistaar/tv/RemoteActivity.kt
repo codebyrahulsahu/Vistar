@@ -66,6 +66,8 @@ class RemoteActivity : Activity() {
             toggle.background = rr(N.TEXT, d(14))
             qr.background = rr(N.TEXT, d(18))
             qr.setPadding(d(12), d(12), d(12), d(12))
+            (address.parent as? android.view.ViewGroup)?.removeView(address)
+            (pin.parent as? android.view.ViewGroup)?.removeView(pin)
             val mobileSteps = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 listOf("1. Join the same Wi-Fi as this TV.",
