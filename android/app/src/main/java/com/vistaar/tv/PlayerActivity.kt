@@ -803,7 +803,7 @@ class PlayerActivity : Activity() {
                     visibility = if (browseExpanded) View.VISIBLE else View.GONE
                     alpha = if (browseExpanded) 1f else 0f
                 }
-                addView(android.widget.HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(browseChannelList, android.widget.HorizontalScrollView.LayoutParams(-2, -2)) }, LinearLayout.LayoutParams(-1, dp(112)).apply { topMargin = dp(9) })
+                addView(android.widget.HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(browseChannelList, FrameLayout.LayoutParams(-2, -2)) }, LinearLayout.LayoutParams(-1, dp(112)).apply { topMargin = dp(9) })
             })
         }
         portraitDetails.setOnScrollChangeListener { _, _, _, _, _ ->
@@ -902,10 +902,6 @@ class PlayerActivity : Activity() {
         updateTouchControls()
         portraitDetails.smoothScrollTo(0, 0)
     }
-
-    private fun updateVisibleBrowseSnapshots() { /* Browse is now a logo strip, not a video-thumbnail gallery. */ }
-
-    private fun syncBrowseSnapshots() { browseSnapshots?.pause() }
 
     private fun toggleBrowseChannels() {
         if (!::browseChannelList.isInitialized) return
