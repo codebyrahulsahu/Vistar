@@ -97,7 +97,7 @@ class SplashActivity : Activity() {
             val home = Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
             // The app opens on the tab chosen in Settings, Startup. Home stays underneath, so Back from that tab goes to Home.
             val first = startTab().second
-            if (first == HomeActivity::class.java || !Store.langsDone) startActivity(home) else startActivities(arrayOf(home, Intent(this, first)))
+            if (portraitMode || first == HomeActivity::class.java || !Store.langsDone) startActivity(home) else startActivities(arrayOf(home, Intent(this, first)))
         }
         finish()
     }

@@ -60,6 +60,7 @@ class HomeActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         Store.init(this)
+        if (phone) { startActivity(Intent(this, MobileShellActivity::class.java)); finish(); return }
         if (!Store.hasAccess) return goLogin()
         header = Header(this, HomeActivity::class.java)
         backdrop = ArtView(this)
@@ -207,7 +208,7 @@ class HomeActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (!Store.hasAccess) return
+        if (isFinishing || !Store.hasAccess) return
         if (!Store.langsDone) { startActivity(Intent(this, LanguageActivity::class.java).putExtra("first", true)); return } // first run: pick languages
         Catalog.onChange = { refresh() }
         Catalog.start(false)
