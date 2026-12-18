@@ -48,8 +48,21 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
     private var previewMuted = true
     private var active = false
     private var foreground = false
-    private val signIn = JioSignInPanel(activity) { syncSignIn(); if (foreground) resume() }
-    private fun syncSignIn() { signIn.view.visibility = if (Store.loggedIn) View.GONE else View.VISIBLE }
+    private val signIn = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(24), dp(24), dp(24), dp(24))
+        setBackgroundColor(N.BG)
+        addView(LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(22), dp(22), dp(22), dp(22))
+            background = rr(N.SURFACE, dp(16), N.HAIR, dp(1))
+            addView(activity.mobileText("Jio TV", 22, Color.WHITE, true))
+            addView(activity.mobileText("Sign in to watch Jio TV", 14, N.MUTED), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+            addView(activity.mobileText("Sign In", 15, Color.WHITE, true).apply {
+                gravity = Gravity.CENTER; background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(N.ACCENT, N.CYAN)).apply { cornerRadius = dp(12).toFloat() }
+                setOnClickListener { activity.startActivityForResult(Intent(activity, LoginActivity::class.java).putExtra("add", true), 72) }
+            }, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(18) })
+        }, LinearLayout.LayoutParams(-1, -2))
+    }
+    private fun syncSignIn() { signIn.visibility = if (Store.loggedIn) View.GONE else View.VISIBLE }
     private var previewJob: Job? = null
     private var snapshotJob: Job? = null
     private var all: List<Channel> = emptyList()
@@ -105,7 +118,7 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
                 addView(previewPanel())
             }, LinearLayout.LayoutParams(0, -1, 1.20f).apply { marginStart = dp(4) })
           }, FrameLayout.LayoutParams(-1, -1))
-          addView(signIn.view, FrameLayout.LayoutParams(-1, -1))
+          addView(signIn, FrameLayout.LayoutParams(-1, -1))
         }, LinearLayout.LayoutParams(-1, 0, 1f))
         addView(activity.mobileNav(LiveTvActivity::class.java), LinearLayout.LayoutParams(-1, -2))
     }
@@ -161,7 +174,7 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
     fun pause() { foreground = false; active = false; previewChannelId = null; livePreview.release(); channelTaps.reset(); Catalog.onChange = null; previewJob?.cancel(); snapshotJob?.cancel() }
     private fun updateChannels() { all = Catalog.playableChannels(); refresh() }
     fun save(out: Bundle) { out.putBoolean("mobileGenre", genre); out.putInt("mobileCategory", category); out.putLong("mobileSelected", selectedId) }
-    fun close() { active = false; signIn.close(); livePreview.close(); previewJob?.cancel(); snapshotJob?.cancel(); scope.cancel() }
+    fun close() { active = false; livePreview.close(); previewJob?.cancel(); snapshotJob?.cancel(); scope.cancel() }
     private fun selected() = filtered.firstOrNull { it.id == selectedId }
     private fun switchMode(value: Boolean) { if (genre != value) { channelTaps.reset(); genre = value; category = -1; Store.prefs.edit().putBoolean("liveByGenre", value).apply(); refresh() } }
     private fun key(ch: Channel) = if (genre) (if (ch.cat in GENRES) ch.cat else 0) else ch.lang
