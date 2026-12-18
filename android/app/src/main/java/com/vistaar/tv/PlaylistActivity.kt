@@ -116,7 +116,7 @@ class PlaylistActivity : Activity(), RemoteText {
             val countries = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             presets.forEachIndexed { i, (name, code) ->
                 val link = "https://iptv-org.github.io/iptv/countries/$code.m3u"
-                countries.addView(LinearLayout(context).apply {
+                countries.addView(LinearLayout(this@PlaylistActivity).apply {
                     gravity = Gravity.CENTER_VERTICAL
                     background = rr(N.SURFACE, d(10), N.HAIR, d(1))
                     isFocusable = true; setPadding(d(12), 0, d(12), 0)
