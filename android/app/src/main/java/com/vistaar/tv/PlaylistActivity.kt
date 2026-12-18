@@ -16,6 +16,7 @@ class PlaylistActivity : Activity(), RemoteText {
     private lateinit var status: TextView
     private var url = ""
     private var busy = false
+    private var savedBox: LinearLayout? = null
 
     private val presets = listOf("India" to "in", "United States" to "us", "United Kingdom" to "gb", "Pakistan" to "pk", "Bangladesh" to "bd", "Nepal" to "np",
         "Sri Lanka" to "lk", "United Arab Emirates" to "ae", "Singapore" to "sg", "Malaysia" to "my", "Canada" to "ca", "Australia" to "au")
@@ -138,6 +139,9 @@ class PlaylistActivity : Activity(), RemoteText {
                 addView(mobileText("Country playlists", 17, N.TEXT, true),
                     LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(20); bottomMargin = d(8) })
                 addView(countries)
+                addView(mobileText("Saved playlists", 17, N.TEXT, true), LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(20); bottomMargin = d(8) })
+                savedBox = LinearLayout(this@PlaylistActivity).apply { orientation = LinearLayout.VERTICAL }
+                addView(savedBox)
             }
             setContentView(LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; setBackgroundColor(N.BG)
@@ -154,6 +158,7 @@ class PlaylistActivity : Activity(), RemoteText {
                 addView(ScrollView(context).apply { isFillViewport = true; isVerticalScrollBarEnabled = false; addView(mobileBody) },
                     LinearLayout.LayoutParams(-1, 0, 1f))
             })
+            renderSavedPlaylists()
             update()
             return
         }
@@ -185,6 +190,35 @@ class PlaylistActivity : Activity(), RemoteText {
         update()
     }
 
+
+    private fun renderSavedPlaylists() {
+        val box = savedBox ?: return
+        box.removeAllViews()
+        val entries = PlaylistLibrary.all()
+        if (entries.isEmpty()) {
+            box.addView(mobileText("No saved playlists yet. Load an M3U link to save it here.", 12, N.MUTED))
+            return
+        }
+        entries.forEach { entry ->
+            box.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = rr(N.SURFACE, mobileDp(10), N.HAIR, mobileDp(1))
+                setPadding(mobileDp(12), 0, mobileDp(8), 0)
+                addView(mobileText(entry.name, 13, N.TEXT, true), LinearLayout.LayoutParams(0, mobileDp(46), 1f))
+                addView(mobileText("Use", 12, N.ACCENT, true).apply {
+                    setPadding(mobileDp(10), mobileDp(8), mobileDp(10), mobileDp(8))
+                    setOnClickListener { url = entry.url; update(); apply(entry.url) }
+                })
+                addView(mobileText("×", 18, N.MUTED, true).apply {
+                    setPadding(mobileDp(10), mobileDp(8), mobileDp(10), mobileDp(8))
+                    contentDescription = "Remove playlist"
+                    setOnClickListener { PlaylistLibrary.remove(entry.url); renderSavedPlaylists() }
+                })
+            }, LinearLayout.LayoutParams(-1, mobileDp(48)).apply { bottomMargin = mobileDp(6) })
+        }
+    }
+
     private fun type(s: String) { if (url.length < 200) { url += s; update() } }
 
     private fun update() { urlText.text = url.ifEmpty { "https://" }; urlText.setTextColor(if (url.isEmpty()) N.DIM else N.TEXT) }
@@ -195,7 +229,12 @@ class PlaylistActivity : Activity(), RemoteText {
         busy = true; say("Loading playlist…", false)
         Free.switchTo(link) { err ->
             busy = false
-            if (err == null) say("Loaded ${Free.channels.size} channels. Free TV now uses this playlist.", false) else say("$err. The previous playlist is still in use.", true)
+            if (err == null) {
+                val label = link.substringAfterLast("/").ifBlank { "My Playlist" }.removeSuffix(".m3u").ifBlank { "My Playlist" }
+                PlaylistLibrary.add(label, link)
+                renderSavedPlaylists()
+                say("Loaded ${Free.channels.size} channels. Playlist saved.", false)
+            } else say("$err. The previous playlist is still in use.", true)
         }
     }
 
