@@ -466,6 +466,7 @@ class GuideActivity : Activity() {
             holder.boundId = ch.id
             holder.logo.bind(ch); holder.number.text = Catalog.numberOf(ch.id).toString()
             holder.name.text = Catalog.label(ch)
+            holder.root.setOnClickListener { showSel(ch, null) }
             holder.programmes.removeAllViews()
             Epg.load(ch.id, dayForRow) { entries ->
                 if (holder.boundId != ch.id || day != dayForRow) return@load
