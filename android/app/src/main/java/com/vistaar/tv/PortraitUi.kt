@@ -61,7 +61,13 @@ internal fun Activity.mobileNav(current: Class<*>, refresh: (() -> Unit)? = null
             addView(icon(res, 20, tint), LinearLayout.LayoutParams(mobileDp(22), mobileDp(22)))
             addView(mobileText(label, 10, tint, selected).apply { gravity = Gravity.CENTER; maxLines = 1 },
                 LinearLayout.LayoutParams(-2, -2).apply { topMargin = mobileDp(3) })
-            isFocusable = true; isClickable = true; contentDescription = label
+            isFocusable = true; isClickable = true; contentDescription = label; tag = label
+            setOnLongClickListener {
+                val clip = android.content.ClipData.newPlainText("nav-item", label)
+                val shadow = View.DragShadowBuilder(this)
+                if (android.os.Build.VERSION.SDK_INT >= 24) startDragAndDrop(clip, shadow, this, 0) else @Suppress("DEPRECATION") startDrag(clip, shadow, this, 0)
+                true
+            }
             setPadding(mobileDp(8), mobileDp(3), mobileDp(8), mobileDp(3))
             setOnClickListener {
                 if (target != current) {
@@ -79,6 +85,29 @@ internal fun Activity.mobileNav(current: Class<*>, refresh: (() -> Unit)? = null
             else -> R.drawable.ic_settings
         } }
         tabs.forEach { (name, target) -> row.addView(navItem(name, target, iconFor(name)), LinearLayout.LayoutParams(mobileDp(62), mobileDp(52))) }
+        row.setOnDragListener { parent, event ->
+            when (event.action) {
+                android.view.DragEvent.ACTION_DROP -> {
+                    val source = event.localState as? View
+                    if (source != null && source.parent === row && source.tag is String) {
+                        val from = row.indexOfChild(source)
+                        var to = row.childCount - 1
+                        for (i in 0 until row.childCount) {
+                            val child = row.getChildAt(i)
+                            if (event.x < child.left + child.width / 2f) { to = i; break }
+                        }
+                        if (from >= 0 && to >= 0 && from != to) {
+                            row.removeView(source); row.addView(source, to.coerceAtMost(row.childCount))
+                            Order.save("mobile-nav", (0 until row.childCount).mapNotNull { row.getChildAt(it).tag as? String })
+                        }
+                    }
+                    true
+                }
+                android.view.DragEvent.ACTION_DRAG_STARTED -> true
+                android.view.DragEvent.ACTION_DRAG_ENDED -> true
+                else -> true
+            }
+        }
         if (refresh != null) row.addView(LinearLayout(context).apply {
             gravity = Gravity.CENTER; addView(icon(R.drawable.ic_refresh, 20, N.TEXT2))
             contentDescription = "Refresh channels"; isFocusable = true; setOnClickListener { refresh() }
