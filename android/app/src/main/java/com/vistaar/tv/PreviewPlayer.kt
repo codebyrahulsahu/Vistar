@@ -15,10 +15,14 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import java.util.concurrent.Executors
 
 /**
- * Muted, low-resolution live picture for the preview panel. Starts after the focus has rested on a channel for a moment,
+ * Low-resolution live picture for the preview panel. Starts after the focus has rested on a channel for a moment,
  * stays invisible until the first frame, and falls back to the artwork on any error. Release it in onPause: many TVs have one decoder.
+ *
+ * Silent by default (Jio TV and the guide): volume zero and the audio track disabled, so browsing never makes
+ * noise and no mute button is needed. Free TV / HD pass [withAudio] so their preview carries the channel's
+ * sound while browsing.
  */
-class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, private val maxHeight: Int = 480, private val releaseOnError: Boolean = false) {
+class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, private val maxHeight: Int = 480, private val releaseOnError: Boolean = false, private val withAudio: Boolean = false) {
     val view = AspectRatioFrameLayout(a).apply { resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM; alpha = 0f }
     private val tv = TextureView(a).also { view.addView(it) }
     private val ui = Handler(Looper.getMainLooper())
@@ -44,12 +48,14 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
 
     private fun begin(ch: Channel, r: Streams.Resolved, g: Int) {
         val p = player ?: ExoPlayer.Builder(a)
+            // No audio focus, like the main player: a sounding preview starts at once on every channel instead
+            // of waiting on (or being denied) a focus grant while the user is just browsing.
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).build(), /* handleAudioFocus = */ false)
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(2_000, 8_000, 500, 1_000).build()).build().also { np ->
-                player = np; np.volume = 0f; np.setVideoTextureView(tv)
-                // Previews are video-only, even on devices where the audio output ignores player volume.
+                player = np; np.volume = if (withAudio) 1f else 0f; np.setVideoTextureView(tv)
+                // Silent previews are video-only, even on devices where the audio output ignores player volume.
                 np.trackSelectionParameters = np.trackSelectionParameters.buildUpon()
-                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, !withAudio)
                     .setMaxVideoSize(maxWidth, maxHeight)
                     .build()
                 np.addListener(object : Player.Listener {
@@ -60,6 +66,10 @@ class PreviewPlayer(private val a: Activity, private val maxWidth: Int = 854, pr
             }
         current = ch; live = g; view.setAspectRatio(16f / 9f)
         try {
+            if (withAudio) runCatching { // same preference as the main player: the channel's own language first
+                val prefer = if (ch.lang > 0) (listOfNotNull(LANG_CODES[ch.lang]) + Store.langs.mapNotNull { LANG_CODES[it] }).distinct() else emptyList()
+                p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setPreferredAudioLanguages(*prefer.toTypedArray()).build()
+            }
             p.setMediaSource(Streams.source(ch, r.play, r.cur?.srno ?: 0, forceL3 = true)); p.prepare(); p.playWhenReady = true
         } catch (_: Exception) { if (releaseOnError) release() else stop() }
     }

@@ -37,7 +37,7 @@ object Streams {
 
     /**
      * Free (third-party) streams get their own user agent and referrer and never see Jio tokens; Jio streams get the
-     * app's headers. [forceL3] is for the muted preview panel only: a hardware (L1) Widevine session needs a secure
+     * app's headers. [forceL3] is for the preview panel only: a hardware (L1) Widevine session needs a secure
      * output surface, which the preview's plain TextureView can't provide -- confirmed live (ERROR_CODE_DECODER_INIT_FAILED
      * on Jio channels only) -- so the preview asks for software (L3) decryption instead, which has no such requirement.
      */
