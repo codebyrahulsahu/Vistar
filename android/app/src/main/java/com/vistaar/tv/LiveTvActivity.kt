@@ -49,7 +49,7 @@ class LiveTvActivity : Activity() {
     private var previewCh: Channel? = null
     private val previewPlayer = lazy { PreviewPlayer(this) }
     private val pp by previewPlayer
-    private var previewMuted = SharedPlayback.mutedByUser
+    private var previewMuted = SharedPlayback.previewMuted
     private var byGenre = true
     private lateinit var tabGenre: LinearLayout
     private lateinit var tabLang: LinearLayout
@@ -62,7 +62,7 @@ class LiveTvActivity : Activity() {
         super.onCreate(b)
         Store.init(this)
         SharedPlayback.get(this)
-        previewMuted = SharedPlayback.mutedByUser
+        previewMuted = SharedPlayback.previewMuted
         if (resources.configuration.smallestScreenWidthDp < 600 && portraitMode) {
             mobileJio = MobileJioTv(this, b)
             setContentView(mobileJio!!.view)
