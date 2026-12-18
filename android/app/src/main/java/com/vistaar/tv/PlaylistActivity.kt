@@ -149,6 +149,10 @@ class PlaylistActivity : Activity(), RemoteText {
                         gravity = Gravity.CENTER; setPadding(d(10), d(9), d(10), d(9)); background = rr(N.SURFACE, d(10))
                         setOnClickListener { finish() }
                     })
+                    addView(icon(R.drawable.ic_search, 20, N.TEXT2).apply {
+                        setPadding(d(10), d(10), d(10), d(10)); contentDescription = "Search"
+                        setOnClickListener { goTo(SearchActivity::class.java) }
+                    }, LinearLayout.LayoutParams(d(42), d(44)).apply { marginStart = d(5) })
                 }, LinearLayout.LayoutParams(-1, d(54)))
                 addView(View(context).apply { setBackgroundColor(N.HAIR) }, LinearLayout.LayoutParams(-1, d(1)))
                 addView(ScrollView(context).apply { isFillViewport = true; isVerticalScrollBarEnabled = false; addView(mobileBody) },
