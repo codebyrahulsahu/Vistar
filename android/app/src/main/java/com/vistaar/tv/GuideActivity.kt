@@ -191,7 +191,7 @@ class GuideActivity : Activity() {
             }
             val mobileRoot = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; setBackgroundColor(N.BG)
-                addView(mobileNav(GuideActivity::class.java), LinearLayout.LayoutParams(-1, -2))
+                addView(mobileTopBar())
                 addView(LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(d(12), d(10), d(12), d(8))
@@ -201,6 +201,7 @@ class GuideActivity : Activity() {
                     addView(dayControls, LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(10) })
                 })
                 addView(list, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = d(4) })
+                addView(mobileNav(GuideActivity::class.java), LinearLayout.LayoutParams(-1, -2))
             }
             setContentView(mobileRoot)
             paintTimeBar()
