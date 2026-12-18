@@ -65,7 +65,7 @@ class MobileShellActivity : Activity() {
     private var guideShowText: TextView? = null
     private var guidePlayButton: TextView? = null
     private var guideMuteButton: TextView? = null
-    private var muted = true
+    private var isMuted = true
     private val schedules = mutableMapOf<Long, List<Program>>()
     private var syncRequested = false
     private var landscape = false
@@ -255,7 +255,7 @@ class MobileShellActivity : Activity() {
             if (isDestroyed || controllerFuture !== future) return@addListener
             controller = runCatching { future.get() }.getOrNull()
             controller?.let { player ->
-                player.volume = if (muted) 0f else 1f
+                player.volume = if (isMuted) 0f else 1f
                 guidePlayer?.player = player
                 player.addListener(object : Player.Listener {
                     override fun onIsPlayingChanged(isPlaying: Boolean) { updateGuideControls() }
@@ -287,8 +287,8 @@ class MobileShellActivity : Activity() {
     private fun updateGuideControls() {
         guidePlayButton?.text = if (controller?.playWhenReady == true) "❚❚" else "▶"
         guidePlayButton?.contentDescription = if (controller?.playWhenReady == true) "Pause" else "Play"
-        guideMuteButton?.text = if (muted) "Unmute" else "Mute"
-        guideMuteButton?.contentDescription = if (muted) "Unmute" else "Mute"
+        guideMuteButton?.text = if (isMuted) "Unmute" else "Mute"
+        guideMuteButton?.contentDescription = if (isMuted) "Unmute" else "Mute"
     }
     private fun guidePreview(fullscreen: Boolean): View {
         val playerView = guidePlayer ?: PlayerView(this).apply { useController = false; setShutterBackgroundColor(Color.BLACK); player = controller }.also { guidePlayer = it }
@@ -310,7 +310,7 @@ class MobileShellActivity : Activity() {
                     }
                 }.also { addView(it, lp(42, 36)) }
                 guideMuteButton = label("Unmute", 12, white, true).apply {
-                    gravity = Gravity.CENTER; background = box(); setOnClickListener { muted = !muted; controller?.volume = if (muted) 0f else 1f; updateGuideControls() }
+                    gravity = Gravity.CENTER; background = box(); setOnClickListener { isMuted = !isMuted; controller?.volume = if (isMuted) 0f else 1f; updateGuideControls() }
                 }.also { addView(it, lp(76, 36).apply { marginStart = d(8) }) }
                 addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
                 addView(label(if (fullscreen) "Portrait  ↙" else "Landscape  ↗", 12, white, true).apply {
