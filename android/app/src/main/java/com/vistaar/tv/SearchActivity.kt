@@ -50,25 +50,7 @@ class SearchActivity : Activity(), RemoteText {
             }, LinearLayout.LayoutParams(dp(44), dp(44)))
         }
         root.addView(brand, LinearLayout.LayoutParams(-1, dp(58)))
-        val tabs = LinearLayout(this).apply {
-            setPadding(dp(3), dp(3), dp(3), dp(3)); background = rr(N.SURFACE2, dp(14), N.HAIR, dp(1))
-            for ((name, res, dest) in listOf(
-                Triple("Search", R.drawable.ic_search, SearchActivity::class.java),
-                Triple("Free TV", R.drawable.ic_channels, FreeTvActivity::class.java),
-                Triple("Favourites", R.drawable.ic_star, FavoritesActivity::class.java)
-            )) {
-                val selected = dest == SearchActivity::class.java
-                addView(LinearLayout(context).apply {
-                    gravity = Gravity.CENTER
-                    background = rr(if (selected) N.SEL else N.SURFACE2, dp(11))
-                    isSelected = selected; isFocusable = true; contentDescription = name
-                    addView(icon(res, 18, if (selected) N.TEXT else N.TEXT2), LinearLayout.LayoutParams(dp(17), dp(17)))
-                    addView(label(name, 13, if (selected) N.TEXT else N.TEXT2).apply { isSingleLine = true }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(6) })
-                    setOnClickListener { if (selected) showKeyboard() else navigate(dest) }
-                }, LinearLayout.LayoutParams(0, dp(44), 1f))
-            }
-        }
-        root.addView(tabs, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), 0, dp(12), 0) })
+
         input = EditText(this).apply {
             setSingleLine(); setTextColor(N.TEXT); setHintTextColor(N.MUTED); textSize = 16f
             hint = "Search channels, shows, sports…"; background = null
@@ -100,6 +82,7 @@ class SearchActivity : Activity(), RemoteText {
             setPadding(dp(8), 0, dp(8), dp(14))
         }
         root.addView(results, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(mobileNav(SearchActivity::class.java), LinearLayout.LayoutParams(-1, -2))
         setContentView(root)
         input.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
