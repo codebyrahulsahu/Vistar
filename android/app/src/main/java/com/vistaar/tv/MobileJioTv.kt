@@ -78,29 +78,27 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
         "HD" to HdTvActivity::class.java, "Guide" to GuideActivity::class.java, "Favourites" to FavoritesActivity::class.java)
 
     val view: View = LinearLayout(activity).apply {
-        orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK)
+        orientation = LinearLayout.VERTICAL; setBackgroundColor(N.BG)
         addView(activity.mobileTopBar(), LinearLayout.LayoutParams(-1, dp(54)))
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL; setPadding(dp(12), dp(5), dp(12), dp(5)); background = rr(N.SURFACE2, dp(12))
+            genreTab.gravity = Gravity.CENTER; languageTab.gravity = Gravity.CENTER
+            genreTab.setOnClickListener { switchMode(true) }; languageTab.setOnClickListener { switchMode(false) }
+            addView(genreTab, LinearLayout.LayoutParams(0, dp(38), 1f)); addView(languageTab, LinearLayout.LayoutParams(0, dp(38), 1f))
+        }, LinearLayout.LayoutParams(-1, dp(48)).apply { setMargins(dp(12), dp(5), dp(12), 0) })
+        categoryList.layoutManager = LinearLayoutManager(context, RecyclerView.HORIZONTAL, false)
+        categoryList.adapter = categories; categoryList.itemAnimator = null
+        categoryList.setPadding(dp(8), dp(4), dp(8), dp(4))
+        addView(categoryList, LinearLayout.LayoutParams(-1, dp(48)))
+        addView(ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            addView(previewPanel())
+        }, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), dp(4), dp(12), dp(6)) })
+        channelList.layoutManager = LinearLayoutManager(context); channelList.adapter = channelAdapter; channelList.itemAnimator = null
+        channelList.setPadding(dp(8), dp(4), dp(8), dp(8))
         addView(FrameLayout(context).apply {
-          addView(LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL; setPadding(dp(4), dp(4), dp(4), 0)
-            addView(LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(LinearLayout(context).apply {
-                    genreTab.gravity = Gravity.CENTER; languageTab.gravity = Gravity.CENTER
-                    genreTab.setOnClickListener { switchMode(true) }; languageTab.setOnClickListener { switchMode(false) }
-                    addView(genreTab, LinearLayout.LayoutParams(0, dp(38), 1f)); addView(languageTab, LinearLayout.LayoutParams(0, dp(38), 1f))
-                })
-                categoryList.layoutManager = LinearLayoutManager(context); categoryList.adapter = categories; categoryList.itemAnimator = null
-                addView(categoryList, LinearLayout.LayoutParams(-1, 0, 1f))
-            }, LinearLayout.LayoutParams(0, -1, 0.95f))
-            channelList.layoutManager = LinearLayoutManager(context); channelList.adapter = channelAdapter; channelList.itemAnimator = null
-            addView(channelList, LinearLayout.LayoutParams(0, -1, 1.55f).apply { marginStart = dp(3) })
-            addView(ScrollView(context).apply {
-                isVerticalScrollBarEnabled = false
-                addView(previewPanel())
-            }, LinearLayout.LayoutParams(0, -1, 1.20f).apply { marginStart = dp(4) })
-          }, FrameLayout.LayoutParams(-1, -1))
-          addView(signIn, FrameLayout.LayoutParams(-1, -1))
+            addView(channelList, FrameLayout.LayoutParams(-1, -1))
+            addView(signIn, FrameLayout.LayoutParams(-1, -1))
         }, LinearLayout.LayoutParams(-1, 0, 1f))
         addView(activity.mobileNav(LiveTvActivity::class.java), LinearLayout.LayoutParams(-1, -2))
     }
@@ -202,7 +200,7 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
         var items = listOf<Triple<Int, String, Int>>()
         inner class Holder(val label: TextView) : RecyclerView.ViewHolder(label)
         override fun getItemCount() = items.size
-        override fun onCreateViewHolder(parent: ViewGroup, type: Int): Holder = Holder(text("", 11, N.TEXT2).apply { minHeight = dp(42); gravity = Gravity.CENTER_VERTICAL; setPadding(dp(5), dp(4), dp(3), dp(4)); maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
+        override fun onCreateViewHolder(parent: ViewGroup, type: Int): Holder = Holder(text("", 11, N.TEXT2).apply { minHeight = dp(38); gravity = Gravity.CENTER; setPadding(dp(10), dp(4), dp(10), dp(4)); maxLines = 1; ellipsize = TextUtils.TruncateAt.END; background = rr(N.SURFACE, dp(8)); layoutParams = RecyclerView.LayoutParams(-2, dp(36)).apply { marginEnd = dp(6) } })
         override fun onBindViewHolder(h: Holder, pos: Int) {
             val c = items[pos]; h.label.text = "${c.second}  ${c.third}"; h.label.background = rr(if (category == c.first) N.SEL else Color.TRANSPARENT, dp(8))
             h.label.setOnClickListener { category = c.first; refresh(); channelList.scrollToPosition(0) }
