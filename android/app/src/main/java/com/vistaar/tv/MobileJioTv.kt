@@ -96,7 +96,7 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
             channelList.layoutManager = LinearLayoutManager(context); channelList.adapter = channelAdapter; channelList.itemAnimator = null
             channelList.addOnScrollListener(object : RecyclerView.OnScrollListener() {
                 override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
-                    if (newState != RecyclerView.SCROLL_STATE_IDLE) channelTaps.reset()
+                    if (newState != RecyclerView.SCROLL_STATE_IDLE) previewJob?.cancel()
                 }
             })
             addView(channelList, LinearLayout.LayoutParams(0, -1, 1.55f).apply { marginStart = dp(3) })
@@ -158,12 +158,12 @@ internal class MobileJioTv(private val activity: LiveTvActivity, state: Bundle?)
         Catalog.start(false)
         updateChannels()
     }
-    fun pause() { foreground = false; active = false; previewChannelId = null; livePreview.release(); channelTaps.reset(); Catalog.onChange = null; previewJob?.cancel(); snapshotJob?.cancel() }
+    fun pause() { foreground = false; active = false; previewChannelId = null; livePreview.release(); Catalog.onChange = null; previewJob?.cancel(); snapshotJob?.cancel() }
     private fun updateChannels() { all = Catalog.playableChannels(); refresh() }
     fun save(out: Bundle) { out.putBoolean("mobileGenre", genre); out.putInt("mobileCategory", category); out.putLong("mobileSelected", selectedId) }
     fun close() { active = false; livePreview.close(); previewJob?.cancel(); snapshotJob?.cancel(); scope.cancel() }
     private fun selected() = filtered.firstOrNull { it.id == selectedId }
-    private fun switchMode(value: Boolean) { if (genre != value) { channelTaps.reset(); genre = value; category = -1; Store.prefs.edit().putBoolean("liveByGenre", value).apply(); refresh() } }
+    private fun switchMode(value: Boolean) { if (genre != value) { genre = value; category = -1; Store.prefs.edit().putBoolean("liveByGenre", value).apply(); refresh() } }
     private fun key(ch: Channel) = if (genre) (if (ch.cat in GENRES) ch.cat else 0) else ch.lang
     private fun refresh() {
         genreTab.background = rr(if (genre) N.SEL else N.SURFACE, dp(8)); languageTab.background = rr(if (!genre) N.SEL else N.SURFACE, dp(8))
