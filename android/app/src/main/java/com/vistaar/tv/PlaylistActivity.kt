@@ -153,6 +153,7 @@ class PlaylistActivity : Activity(), RemoteText {
                 addView(View(context).apply { setBackgroundColor(N.HAIR) }, LinearLayout.LayoutParams(-1, d(1)))
                 addView(ScrollView(context).apply { isFillViewport = true; isVerticalScrollBarEnabled = false; addView(mobileBody) },
                     LinearLayout.LayoutParams(-1, 0, 1f))
+                addView(mobileNav(PlaylistActivity::class.java), LinearLayout.LayoutParams(-1, -2))
             })
             update()
             return
