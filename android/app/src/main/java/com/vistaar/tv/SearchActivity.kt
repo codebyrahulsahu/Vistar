@@ -128,7 +128,7 @@ class SearchActivity : Activity(), RemoteText {
         // Precompute the displayed numbers once rather than scanning the catalogue for every row.
         val numberQuery = query.trim().takeIf { it.isNotEmpty() && it.all { c -> c in '0'..'9' } }
         val numberById = if (numberQuery == null) emptyMap() else
-            (playable.mapIndexed { i, ch -> ch.id to i + 1 } + Free.shown.mapIndexed { i, ch -> ch.id to i + 1 }).toMap()
+            Catalog.channelRegistry().associate { ch -> ch.id to Catalog.numberOf(ch.id) }
         // Keep existing matching and suggestion order; the Trending heading is a display label only.
         adapter.items = if (query.isBlank()) Catalog.favourites().ifEmpty { Catalog.recents() }.ifEmpty { playable.take(9) }
             else (playable + Catalog.freeChannels()).filter { it.name.contains(query.trim(), ignoreCase = true) || Catalog.label(it).contains(query.trim(), ignoreCase = true) || (numberQuery != null && searchMatchesChannelNumber(numberQuery, numberById[it.id] ?: 0)) }
