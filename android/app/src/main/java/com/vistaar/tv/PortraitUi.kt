@@ -66,7 +66,7 @@ internal fun Activity.mobileNav(current: Class<*>, refresh: (() -> Unit)? = null
             setOnLongClickListener {
                 val clip = android.content.ClipData.newPlainText("nav-item", label)
                 val shadow = View.DragShadowBuilder(this)
-                if (android.os.Build.VERSION.SDK_INT >= 24) startDragAndDrop(clip, shadow, this, 0) else @Suppress("DEPRECATION") startDrag(clip, shadow, this, 0)
+                if (android.os.Build.VERSION.SDK_INT >= 24) startDragAndDrop(clip, shadow, this, 0) else { @Suppress("DEPRECATION") startDrag(clip, shadow, this, 0) }
                 true
             }
             setPadding(mobileDp(8), mobileDp(3), mobileDp(8), mobileDp(3))
