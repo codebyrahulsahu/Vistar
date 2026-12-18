@@ -662,6 +662,7 @@ class PlayerActivity : Activity() {
             brand.visibility = if (portrait) View.GONE else View.VISIBLE
             brandName.visibility = if (portrait) View.GONE else View.VISIBLE
             liveBadgeMobile.background = if (portrait) rr(N.LIVE, dp(9)) else null
+            liveBadgeMobile.visibility = if (portrait) View.GONE else View.VISIBLE
             liveBadgeMobile.textSize = if (portrait) 10f else 14f
             liveBadgeMobile.setPadding(dp(6), if (portrait) dp(3) else 0, dp(if (portrait) 6 else 10), if (portrait) dp(3) else 0)
             touchControls.background = if (portrait) null else glass(22)
@@ -1549,6 +1550,7 @@ class PlayerActivity : Activity() {
                 }, LinearLayout.LayoutParams(-1, dp(44)))
             }
             if (!portraitPlayer) row("Lock", "", false, false) { controlsLocked = true; showMobileControls(false) }
+            row("Audio track", "", false, false) { qualityPopup?.dismiss(); openAudio() }
             row("Audio only", if (audioOnlyEnabled) "On" else "Off", audioOnlyEnabled, false) {
                 val enabled = !audioOnlyEnabled
                 Store.prefs.edit().putBoolean("audioOnlyPlayback", enabled).apply()
@@ -1576,7 +1578,7 @@ class PlayerActivity : Activity() {
             }
         }
         val shell = android.widget.ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(content) }
-        qualityPopup = android.widget.PopupWindow(shell, dp(238), minOf(dp(50 + 44 * (tracks.size + 4)), anchor.rootView.height - dp(65)).coerceAtLeast(dp(64)), true).apply {
+        qualityPopup = android.widget.PopupWindow(shell, dp(238), minOf(dp(50 + 44 * (tracks.size + 6)), anchor.rootView.height - dp(65)).coerceAtLeast(dp(64)), true).apply {
             setBackgroundDrawable(rr(0xEB14171F.toInt(), dp(16), 0x32FFFFFF, dp(1))); elevation = dp(8).toFloat(); isOutsideTouchable = true
             setOnDismissListener { resetMobileAutoHide() }
             showAsDropDown(anchor, 0, dp(6), Gravity.END)
