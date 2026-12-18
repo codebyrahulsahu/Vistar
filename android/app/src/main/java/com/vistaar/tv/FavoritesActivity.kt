@@ -50,8 +50,8 @@ class FavoritesActivity : Activity() {
         }
         if (mobile) {
             setContentView(LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK)
-                addView(mobileNav(FavoritesActivity::class.java) { Catalog.start(true); refresh() })
+                orientation = LinearLayout.VERTICAL; setBackgroundColor(N.BG)
+                addView(mobileTopBar { Catalog.start(true); refresh() })
                 addView(LinearLayout(context).apply {
                     gravity = Gravity.CENTER_VERTICAL; setPadding(mobileDp(14), mobileDp(10), mobileDp(14), mobileDp(8))
                     addView(mobileText("Favourites", 22, bold = true), LinearLayout.LayoutParams(0, -2, 1f)); addView(count)
@@ -59,6 +59,7 @@ class FavoritesActivity : Activity() {
                 addView(FrameLayout(context).apply {
                     addView(grid, FrameLayout.LayoutParams(-1, -1)); addView(empty, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
                 }, LinearLayout.LayoutParams(-1, 0, 1f))
+                addView(mobileNav(FavoritesActivity::class.java), LinearLayout.LayoutParams(-1, -2))
             })
             return
         }
